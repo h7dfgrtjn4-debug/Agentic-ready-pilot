@@ -103,6 +103,35 @@ class TestKR(KRRepo):
         self.assertIn("KR4 change: M evidence/2026-01-01-base/a.txt", self.text())
         self.assertEqual(self.run_kr("--strict"), 1)
 
+    def test_evidence_added_during_pilot_then_edited_is_kr4(self):
+        self.write("evidence/2026-02-01-new/run.log", "ok\n")
+        self.manifest("evidence/2026-02-01-new", ["run.log"])
+        self.commit("add during pilot")
+        self.write("evidence/2026-02-01-new/run.log", "edited later\n")
+        self.commit("edit later")
+        self.assertIn("| 1 | 0 | not met |", self.row("KR4"))
+        self.assertIn("M evidence/2026-02-01-new/run.log", self.text())
+
+    def test_edit_inside_merged_branch_is_kr4(self):
+        sh(self.r, "git", "checkout", "-q", "-b", "side")
+        self.write("evidence/2026-01-01-base/b.txt", "edited on a branch\n")
+        self.commit("edit on branch")
+        sh(self.r, "git", "checkout", "-q", "pr")
+        sh(self.r, "git", "merge", "-q", "--no-ff", "-m", "merge side", "side")
+        self.assertIn("M evidence/2026-01-01-base/b.txt", self.text())
+
+    def test_new_evidence_only_is_not_kr4(self):
+        self.write("evidence/2026-02-01-new/run.log", "ok\n")
+        self.manifest("evidence/2026-02-01-new", ["run.log"])
+        self.commit("add")
+        sh(self.r, "git", "checkout", "-q", "-b", "side2")
+        self.write("evidence/2026-02-02-more/x.log", "x\n")
+        self.manifest("evidence/2026-02-02-more", ["x.log"])
+        self.commit("add more")
+        sh(self.r, "git", "checkout", "-q", "pr")
+        sh(self.r, "git", "merge", "-q", "--no-ff", "-m", "merge side2", "side2")
+        self.assertIn("| 0 | 0 | met |", self.row("KR4"))
+
     def test_false_positives_input(self):
         self.assertIn("| n/a | ≤ 2 | — |", self.row("KR5"))
         text = kr.report(self.r, self.start, false_positives=3)[0]

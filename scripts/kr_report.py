@@ -112,10 +112,25 @@ def merge_logs(root):
 
 
 def evidence_changes(root, since):
-    out = git(root, "diff", "--name-status", "--no-renames", "-z", since, "HEAD", "--", "evidence/")
-    parts = [x for x in out.split("\0") if x]
-    pairs = [(parts[i], parts[i + 1]) for i in range(0, len(parts) - 1, 2)]
-    return [f"{s} {p}" for s, p in pairs if s != "A"]
+    """Every commit since the pilot start, merges included (-m, against each parent):
+    any evidence path that was modified, deleted, renamed or type-changed. Net diffs
+    are not enough: a file added during the pilot and edited later nets out as 'A'."""
+    out = git(root, "log", "-m", "--no-renames", "--name-status", "-z", "--format=%x00%H",
+              f"{since}..HEAD", "--", "evidence/")
+    found, commit, tokens = [], None, [t for t in out.split("\0") if t != ""]
+    i = 0
+    while i < len(tokens):
+        t = tokens[i].strip("\n")
+        if re.fullmatch(r"[0-9a-f]{40}", t):
+            commit, i = t, i + 1
+            continue
+        status, path = t, tokens[i + 1] if i + 1 < len(tokens) else ""
+        i += 2
+        if status != "A":
+            entry = f"{status} {path} (commit {commit[:12] if commit else '?'})"
+            if entry not in found:
+                found.append(entry)
+    return found
 
 
 def report(root, since, false_positives=None):

@@ -1,0 +1,47 @@
+$ python3 -m unittest discover -s tests -v   # on 768cf91a614d691b33a3406090941160070386d0
+test_pins_green (test_checks.TestActions.test_pins_green) ... ok
+test_pins_red_tag (test_checks.TestActions.test_pins_red_tag) ... ok
+test_secret_green (test_checks.TestActions.test_secret_green) ... ok
+test_secret_red_fake_aws_key (test_checks.TestActions.test_secret_red_fake_aws_key) ... ok
+test_secret_red_fake_private_key (test_checks.TestActions.test_secret_red_fake_private_key) ... ok
+test_zizmor_green (test_checks.TestActions.test_zizmor_green) ... ok
+test_zizmor_red_template_injection (test_checks.TestActions.test_zizmor_red_template_injection) ... ok
+test_all_green_on_clean_repo (test_checks.TestAll.test_all_green_on_clean_repo) ... [OK] symlinks_ok
+test_all_red_when_any_check_fails (test_checks.TestAll.test_all_red_when_any_check_fails) ... [OK] symlinks_ok
+test_all_requires_base (test_checks.TestAll.test_all_requires_base) ... usage: python3 -m unittest [-h] [--base BASE] [--root ROOT]
+test_notice_on_protected_path_change (test_checks.TestCheckerFromBase.test_notice_on_protected_path_change) ... ok
+A PR replaces the checker with a no-op AND edits evidence. ... ok
+test_workflow_green (test_checks.TestCheckerFromBase.test_workflow_green) ... ok
+test_workflow_red_without_base_checker (test_checks.TestCheckerFromBase.test_workflow_red_without_base_checker) ... ok
+test_append_green_new_folder (test_checks.TestEvidence.test_append_green_new_folder) ... ok
+test_append_green_when_main_moved_ahead (test_checks.TestEvidence.test_append_green_when_main_moved_ahead) ... ok
+test_append_red_delete (test_checks.TestEvidence.test_append_red_delete) ... ok
+test_append_red_modify (test_checks.TestEvidence.test_append_red_modify) ... ok
+test_append_red_modify_uncommitted (test_checks.TestEvidence.test_append_red_modify_uncommitted) ... ok
+test_append_red_rename (test_checks.TestEvidence.test_append_red_rename) ... ok
+test_manifest_green (test_checks.TestEvidence.test_manifest_green) ... ok
+test_manifest_green_legacy_absolute_by_basename (test_checks.TestEvidence.test_manifest_green_legacy_absolute_by_basename) ... ok
+test_manifest_red_missing_file (test_checks.TestEvidence.test_manifest_red_missing_file) ... ok
+test_manifest_red_one_byte (test_checks.TestEvidence.test_manifest_red_one_byte) ... ok
+test_manifest_red_path_escape (test_checks.TestEvidence.test_manifest_red_path_escape) ... ok
+test_relative_green_legacy_absolute_on_base (test_checks.TestEvidence.test_relative_green_legacy_absolute_on_base) ... ok
+test_relative_green_new_relative (test_checks.TestEvidence.test_relative_green_new_relative) ... ok
+test_relative_red_new_absolute (test_checks.TestEvidence.test_relative_red_new_absolute) ... ok
+test_phantom_green (test_checks.TestInstructionFile.test_phantom_green) ... ok
+test_phantom_red (test_checks.TestInstructionFile.test_phantom_red) ... ok
+test_size_green (test_checks.TestInstructionFile.test_size_green) ... ok
+test_size_red_at_7kb (test_checks.TestInstructionFile.test_size_red_at_7kb) ... ok
+test_symlinks_green (test_checks.TestInstructionFile.test_symlinks_green) ... ok
+test_symlinks_red_when_copied (test_checks.TestInstructionFile.test_symlinks_red_when_copied) ... ok
+test_symlinks_red_when_pointing_elsewhere (test_checks.TestInstructionFile.test_symlinks_red_when_pointing_elsewhere) ... ok
+test_header_green (test_checks.TestVerdicts.test_header_green) ... ok
+test_header_red_bad_verdict (test_checks.TestVerdicts.test_header_red_bad_verdict) ... ok
+test_header_red_missing (test_checks.TestVerdicts.test_header_red_missing) ... ok
+test_header_red_short_sha (test_checks.TestVerdicts.test_header_red_short_sha) ... ok
+test_stale_flag_lists_old_report (test_checks.TestVerdicts.test_stale_flag_lists_old_report) ... ok
+test_stale_flag_quiet_for_fresh_report (test_checks.TestVerdicts.test_stale_flag_quiet_for_fresh_report) ... ok
+test_stale_sha_lists_unrelated_sha (test_checks.TestVerdicts.test_stale_sha_lists_unrelated_sha) ... ok
+test_stale_sha_quiet_for_ancestor (test_checks.TestVerdicts.test_stale_sha_quiet_for_ancestor) ... ok
+Ran 43 tests in 6.935s
+OK
+exit=0

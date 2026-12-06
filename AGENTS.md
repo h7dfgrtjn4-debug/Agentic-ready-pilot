@@ -27,8 +27,8 @@ in the AI Office project); this file is the repo-level subset.
 4. Weekly, the reviewer audits merges for any made on red CI (pilot KR3 = 0).
 5. A PR that touches `scripts/ci/` or `.github/` needs explicit Owner approval
    in the PR, because CI runs from the PR's workflow file.
-6. Use merge commits or rebase, not squash: squash drops verified SHAs from
-   history and marks every report STALE.
+6. Use merge commits only. Squash and rebase rewrite SHAs, so verified SHAs
+   drop out of history and reports show as STALE.
 
 ## Surfaces
 | Surface | Paths | Rule |
@@ -43,8 +43,10 @@ in the AI Office project); this file is the repo-level subset.
 - Include the commands, their raw output and the SHA they ran on.
 - Add `MANIFEST.sha256` with paths relative to the folder
   (`cd` into it, then `sha256sum <files> > MANIFEST.sha256`).
-- Never edit, delete or rename an existing evidence file. To correct one,
-  add a new folder that says what was wrong.
+- Never edit, delete, rename or symlink an existing evidence file, and never
+  add files to an existing folder. To correct one, add a new folder that says
+  what was wrong. Symlinks under `evidence/` are rejected.
+- Every new folder needs a manifest that lists every file in it.
 - No secrets, tokens or personal data in evidence.
 Skill: `skill:evidence-run` gives the exact steps.
 

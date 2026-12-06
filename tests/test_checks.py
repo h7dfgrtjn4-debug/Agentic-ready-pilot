@@ -90,8 +90,11 @@ class Repo(unittest.TestCase):
     def assertGreen(self, res):
         self.assertIn(res.status, ("OK", "SKIP"), "\n".join(res.lines))
 
-    def assertRed(self, res):
+    def assertRed(self, res, because=None):
         self.assertEqual(res.status, "FAIL", "\n".join(res.lines))
+        if because:
+            self.assertTrue(any(because in line for line in res.lines),
+                            f"red, but not because of {because!r}: {res.lines}")
 
     def report(self, rel, verdict="PASS", sha=None, date=None, cmd="python3 scripts/ci/checks.py all"):
         sha = sha or self.base
@@ -332,7 +335,197 @@ class TestActions(Repo):
         self.assertRed(self.run_check("secret_scan"))
 
 
+class TestReviewFindings(Repo):
+    """Counter-examples from the independent review of f335ef9."""
+
+    def test_h1_evidence_turned_into_symlink_is_red(self):
+        f = "evidence/2026-01-01-base"
+        self.write("docs/shadow/a.txt", "REWRITTEN\n")
+        os.remove(self.path(f"{f}/a.txt"))
+        os.symlink("../../docs/shadow/a.txt", self.path(f"{f}/a.txt"))
+        self.commit("type change")
+        self.assertRed(self.run_check("evidence_append_only"), because="T evidence/2026-01-01-base/a.txt")
+        self.assertRed(self.run_check("manifest_ok"), because="symlink")
+
+    def test_new_evidence_file_as_symlink_is_red(self):
+        os.makedirs(self.path("evidence/2026-02-01-link"))
+        os.symlink("../../docs/VERDICTS.md", self.path("evidence/2026-02-01-link/v.md"))
+        self.commit("symlink evidence")
+        self.assertRed(self.run_check("evidence_append_only"), because="symlink evidence/2026-02-01-link/v.md")
+
+    def test_adding_to_existing_folder_is_red(self):
+        self.write("evidence/2026-01-01-base/zz-addendum.md", "later\n")
+        self.commit("addendum")
+        self.assertRed(self.run_check("evidence_append_only"), because="adds to existing folder")
+
+    def test_hidden_folder_manifest_is_checked(self):
+        self.write("evidence/.hidden/x.txt", "x\n")
+        self.write("evidence/.hidden/MANIFEST.sha256", "0" * 64 + "  x.txt\n")
+        self.assertRed(self.run_check("manifest_ok"), because="hash mismatch")
+
+    def test_folder_without_manifest_is_red(self):
+        self.write("evidence/2026-02-01-nomanifest/run.log", "x\n")
+        self.assertRed(self.run_check("manifest_ok"), because="has no MANIFEST.sha256")
+
+    def test_empty_manifest_is_red(self):
+        self.write("evidence/2026-02-01-empty/run.log", "x\n")
+        self.write("evidence/2026-02-01-empty/MANIFEST.sha256", "")
+        self.assertRed(self.run_check("manifest_ok"), because="lists no files")
+
+    def test_duplicate_manifest_entry_is_red(self):
+        self.write("evidence/2026-02-01-dup/run.log", "x\n")
+        self.manifest("evidence/2026-02-01-dup", ["run.log", "run.log"])
+        self.assertRed(self.run_check("manifest_ok"), because="duplicate entry")
+
+    def test_new_manifest_must_list_every_file(self):
+        self.write("evidence/2026-02-01-partial/a.log", "a\n")
+        self.write("evidence/2026-02-01-partial/b.log", "b\n")
+        self.manifest("evidence/2026-02-01-partial", ["a.log"])
+        self.assertRed(self.run_check("manifest_relative"), because="does not list evidence/2026-02-01-partial/b.log")
+
+    def test_markers_only_in_comments_is_red(self):
+        wf = self.path(".github/workflows/ci.yml")
+        with open(wf, encoding="utf-8") as f:
+            text = f.read()
+        text = text.replace('git show "$BASE:scripts/ci/checks.py"', "true")
+        text += '\n# git show "$BASE:scripts/ci/checks.py"\n'
+        with open(wf, "w", encoding="utf-8") as f:
+            f.write(text)
+        self.assertRed(self.run_check("checker_from_base"), because="no non-comment line")
+
+    def test_direct_run_of_pr_checker_is_red(self):
+        wf = self.path(".github/workflows/ci.yml")
+        with open(wf, "a", encoding="utf-8") as f:
+            f.write("      - run: python3 scripts/ci/checks.py all --base main\n")
+        self.assertRed(self.run_check("checker_from_base"), because="runs the PR's own checker")
+
+    def test_type_change_in_protected_path_gets_notice(self):
+        os.remove(self.path(".github/dependabot.yml"))
+        os.symlink("../docs/VERDICTS.md", self.path(".github/dependabot.yml"))
+        self.commit("symlink dependabot")
+        res = self.run_check("checker_from_base")
+        self.assertTrue(any(".github/dependabot.yml" in line for line in res.lines), res.lines)
+
+    def test_flow_style_uses_is_checked(self):
+        self.write(".github/workflows/flow.yml",
+                   "on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n"
+                   "    steps:\n      - {uses: actions/checkout@v4}\n")
+        self.assertRed(self.run_check("pins_sha"), because="actions/checkout@v4")
+
+    def test_composite_action_under_github_is_checked(self):
+        self.write(".github/actions/setup/action.yml",
+                   "name: setup\nruns:\n  using: composite\n  steps:\n"
+                   "    - uses: some-org/evil-action@main\n")
+        self.assertRed(self.run_check("pins_sha"), because="some-org/evil-action@main")
+
+    def test_report_with_bom_is_green(self):
+        self.report("docs/reports/bom.md")
+        p = self.path("docs/reports/bom.md")
+        with open(p, encoding="utf-8") as f:
+            text = f.read()
+        with open(p, "w", encoding="utf-8-sig") as f:
+            f.write(text)
+        self.assertGreen(self.run_check("verdict_header"))
+
+    def test_zizmor_missing_in_ci_is_red(self):
+        old_path, old_ci = os.environ.get("PATH", ""), os.environ.get("CI")
+        os.environ["PATH"] = ""
+        os.environ["CI"] = "true"
+        try:
+            self.assertRed(self.run_check("zizmor_clean"), because="zizmor not installed")
+        finally:
+            os.environ["PATH"] = old_path
+            if old_ci is None:
+                os.environ.pop("CI", None)
+            else:
+                os.environ["CI"] = old_ci
+
+
+@unittest.skipUnless(shutil.which("zizmor"), "zizmor not installed")
+class TestZizmorCannotBeSilenced(Repo):
+    BAD = ("on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n"
+           "    permissions:\n      contents: read\n    steps:\n"
+           "      - run: echo \"${{ github.event.pull_request.title }}\"{suffix}\n")
+
+    def test_repo_config_cannot_disable_rule(self):
+        self.write(".github/workflows/bad.yml", self.BAD.replace("{suffix}", ""))
+        self.write("zizmor.yml", "rules:\n  template-injection:\n    disable: true\n")
+        self.write(".github/zizmor.yml", "rules:\n  template-injection:\n    disable: true\n")
+        self.assertRed(self.run_check("zizmor_clean"), because="template-injection")
+
+    def test_inline_ignore_comment_is_not_honoured(self):
+        self.write(".github/workflows/bad.yml",
+                   self.BAD.replace("{suffix}", " # zizmor: ignore[template-injection]"))
+        self.assertRed(self.run_check("zizmor_clean"), because="template-injection")
+
+
+def workflow_block():
+    """The shell script of the 'Run the checker from the base commit' step, dedented."""
+    with open(os.path.join(ROOT, ".github/workflows/ci.yml"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    i = next(n for n, l in enumerate(lines) if "name: Run the checker from the base commit" in l)
+    j = next(n for n in range(i, len(lines)) if lines[n].strip() == "run: |")
+    indent = len(lines[j]) - len(lines[j].lstrip()) + 2
+    body = []
+    for l in lines[j + 1:]:
+        if l.strip() and len(l) - len(l.lstrip()) < indent:
+            break
+        body.append(l[indent:])
+    return "\n".join(body) + "\n"
+
+
+class TestWorkflowBaseSelection(Repo):
+    """Run the workflow's own shell step with the env GitHub would give it."""
+
+    def ci(self, **env):
+        script = os.path.join(self.tmp, "step.sh")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(workflow_block())
+        runner_temp = os.path.join(self.tmp, "runner")
+        os.makedirs(runner_temp, exist_ok=True)
+        full = {"PATH": os.environ["PATH"], "HOME": self.tmp, "RUNNER_TEMP": runner_temp,
+                "EVENT": "pull_request", "PR_BASE": "", "PUSH_BEFORE": "",
+                "BOOTSTRAP_BASE": "f" * 40}
+        full.update(env)
+        return subprocess.run(["bash", script], cwd=self.r, env=full, capture_output=True, text=True)
+
+    def test_pr_against_base_with_checker_is_judged_by_base(self):
+        self.write("scripts/ci/checks.py", "import sys\nsys.exit(0)\n")
+        self.write("evidence/2026-01-01-base/a.txt", "tampered\n")
+        self.commit("sneaky")
+        p = self.ci(PR_BASE=self.base)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("[FAIL] evidence_append_only", p.stdout)
+
+    def test_push_with_unknown_before_fails_closed(self):
+        p = self.ci(EVENT="push", PUSH_BEFORE="1" * 40)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("not available", p.stdout + p.stderr)
+
+    def test_base_without_checker_fails_closed_unless_bootstrap(self):
+        sh(self.r, "git", "checkout", "-q", "--orphan", "empty")
+        sh(self.r, "git", "rm", "-rq", "--cached", ".")
+        sh(self.r, "git", "commit", "-q", "--allow-empty", "-m", "empty root")
+        empty = sh(self.r, "git", "rev-parse", "HEAD")
+        sh(self.r, "git", "checkout", "-q", "-f", "pr")
+        sh(self.r, "git", "clean", "-qfd")
+        p = self.ci(PR_BASE=empty)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("is not the bootstrap commit", p.stdout + p.stderr)
+        p = self.ci(PR_BASE=empty, BOOTSTRAP_BASE=empty)
+        self.assertIn("bootstrap", p.stdout + p.stderr)
+
+
 class TestAll(Repo):
+    def setUp(self):
+        super().setUp()
+        self._ci = os.environ.pop("CI", None)  # GitHub sets CI=true; zizmor may be absent in the tests job
+
+    def tearDown(self):
+        if self._ci is not None:
+            os.environ["CI"] = self._ci
+        super().tearDown()
+
     def test_all_green_on_clean_repo(self):
         self.assertEqual(checks.main(["all", "--base", self.base, "--root", self.r]), 0)
 

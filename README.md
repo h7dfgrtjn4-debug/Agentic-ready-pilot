@@ -29,6 +29,11 @@ repo นี้เป็น private บนแพ็กเกจ Free → ตั�
 verdict PASS บน SHA เดียวกัน · บันทึกทุก merge ใน `evidence/`
 
 ## ข้อจำกัดที่รู้แล้ว
-- PR ที่แก้ `.github/workflows/ci.yml` เปลี่ยนสิ่งที่ CI รันได้ — checker จะแจ้ง
-  NOTICE และ `AGENTS.md` กำหนดให้ Owner อนุมัติ PR แบบนี้เอง (แก้ได้จริงด้วย ruleset/GitHub Pro)
-- PR แรก (base ยังไม่มี checker) ใช้ checker ของ PR เอง — มีแค่ครั้งเดียวตอน bootstrap
+- PR ที่แก้ `.github/workflows/ci.yml` เปลี่ยนสิ่งที่ CI รันได้ — `checker_from_base`
+  เป็นแค่การตรวจข้อความใน workflow จึงกันไม่ได้จริง · checker แจ้ง NOTICE และ
+  `AGENTS.md` กำหนดให้ Owner อนุมัติ PR แบบนี้เอง (กันได้จริงด้วย ruleset/GitHub Pro)
+- base ที่ไม่มี checker ใช้ checker ของ PR ได้**เฉพาะ** commit แรกของ repo
+  (`BOOTSTRAP_BASE` ใน `ci.yml`) · base อื่นที่ไม่มี checker หรือหา commit ไม่เจอ
+  (เช่น force-push) → CI แดง
+- `secret_scan` ข้ามไฟล์ที่มี NUL byte (เช่น UTF-16) และไฟล์ใหญ่กว่า 1 MB
+- รายงานที่ merge แบบ squash/rebase จะขึ้น STALE (แค่แจ้ง ไม่แดง) → ใช้ merge commit

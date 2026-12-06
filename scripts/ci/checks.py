@@ -65,11 +65,15 @@ def merge_base(root, base):
 
 
 def changed(root, base, filt, *paths):
-    """Name-status of changes from merge-base(base, HEAD) to the working tree."""
+    """Name-status of changes from merge-base(base, HEAD) to the working tree.
+    Renames are reported as D + A so a rename can never hide behind a filter."""
     mb = merge_base(root, base)
-    out = git(root, "diff", "--name-status", "-M", f"--diff-filter={filt}",
-              mb, "--", *paths).stdout
-    return [line.split("\t") for line in out.splitlines() if line.strip()]
+    args = ["diff", "--name-status", "--no-renames", "-z"]
+    if filt:
+        args.append(f"--diff-filter={filt}")
+    out = git(root, *args, mb, "--", *paths).stdout
+    parts = [x for x in out.split("\0") if x]
+    return [[parts[i], parts[i + 1]] for i in range(0, len(parts) - 1, 2)]
 
 
 def read(root, rel):
@@ -114,16 +118,54 @@ def no_phantom_skills(root, base):
 
 
 # 4
+def evidence_symlinks(root):
+    staged = git(root, "ls-files", "-s", "-z", "--", f"{EVIDENCE}/").stdout.split("\0")
+    links = {e.split("\t", 1)[1] for e in staged if e.startswith("120000 ")}
+    for d, dirs, files in os.walk(os.path.join(root, EVIDENCE)):
+        for n in dirs + files:
+            if os.path.islink(os.path.join(d, n)):
+                links.add(os.path.relpath(os.path.join(d, n), root))
+    return sorted(links)
+
+
 def evidence_append_only(root, base):
-    rows = changed(root, base, "MDR", f"{EVIDENCE}/")
-    if rows:
-        return Result("evidence_append_only", "FAIL",
-                      [f"{r[0]} {' -> '.join(r[1:])}" for r in rows])
-    return Result("evidence_append_only", "OK", ["no existing evidence file modified, deleted or renamed"])
+    mb = merge_base(root, base)
+    bad = []
+    for status, path in changed(root, base, None, f"{EVIDENCE}/"):
+        if status != "A":
+            bad.append(f"{status} {path} (existing evidence may only be added to, never changed)")
+            continue
+        parts = path.split("/")
+        if len(parts) < 3:
+            bad.append(f"A {path} (evidence files belong in evidence/<YYYY-MM-DD>-<slug>/)")
+        elif git(root, "cat-file", "-e", f"{mb}:{parts[0]}/{parts[1]}", check=False).returncode == 0:
+            bad.append(f"A {path} (adds to existing folder {parts[1]}; add a new folder instead)")
+    bad += [f"symlink {p} (symlinks are not allowed under evidence/)" for p in evidence_symlinks(root)]
+    if bad:
+        return Result("evidence_append_only", "FAIL", bad)
+    return Result("evidence_append_only", "OK", ["only new evidence folders added; no symlinks"])
 
 
 def manifests(root):
-    return sorted(glob.glob(os.path.join(root, EVIDENCE, "**", MANIFEST), recursive=True))
+    found = []
+    for d, _dirs, files in os.walk(os.path.join(root, EVIDENCE)):
+        if MANIFEST in files:
+            found.append(os.path.join(d, MANIFEST))
+    return sorted(found)
+
+
+def evidence_folders(root):
+    base = os.path.join(root, EVIDENCE)
+    if not os.path.isdir(base):
+        return []
+    return sorted(os.path.join(base, n) for n in os.listdir(base)
+                  if os.path.isdir(os.path.join(base, n)) and not os.path.islink(os.path.join(base, n)))
+
+
+def hash_nofollow(path):
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def parse_manifest(path):
@@ -145,10 +187,17 @@ def is_absolute(p):
 # 5
 def manifest_ok(root, base):
     bad, count = [], 0
+    for folder in evidence_folders(root):
+        if not os.path.isfile(os.path.join(folder, MANIFEST)):
+            bad.append(f"{os.path.relpath(folder, root)}/ has no {MANIFEST}")
     for mpath in manifests(root):
         folder = os.path.dirname(mpath)
         rel_m = os.path.relpath(mpath, root)
-        for n, digest, p in parse_manifest(mpath):
+        entries = parse_manifest(mpath)
+        if not entries:
+            bad.append(f"{rel_m} lists no files")
+        seen = set()
+        for n, digest, p in entries:
             if digest is None:
                 bad.append(f"{rel_m}:{n} unparseable line")
                 continue
@@ -159,20 +208,26 @@ def manifest_ok(root, base):
                 if not target.startswith(folder + os.sep):
                     bad.append(f"{rel_m}:{n} path escapes its folder: {p}")
                     continue
+            if target in seen:
+                bad.append(f"{rel_m}:{n} duplicate entry: {p}")
+                continue
+            seen.add(target)
+            if os.path.islink(target):
+                bad.append(f"{rel_m}:{n} listed file is a symlink: {p}")
+                continue
             if not os.path.isfile(target):
                 bad.append(f"{rel_m}:{n} listed file missing: {p}")
                 continue
-            with open(target, "rb") as f:
-                if hashlib.sha256(f.read()).hexdigest() != digest:
-                    bad.append(f"{rel_m}:{n} hash mismatch: {p}")
-                    continue
+            if hash_nofollow(target) != digest:
+                bad.append(f"{rel_m}:{n} hash mismatch: {p}")
+                continue
             count += 1
     if bad:
         return Result("manifest_ok", "FAIL", bad)
     return Result("manifest_ok", "OK", [f"{len(manifests(root))} manifest(s), {count} file hash(es) match"])
 
 
-# 6
+# 6 (rules for manifests that are new in this change; manifests already on base are legacy)
 def manifest_relative(root, base):
     mb = merge_base(root, base)
     bad, new = [], 0
@@ -181,30 +236,45 @@ def manifest_relative(root, base):
         if git(root, "cat-file", "-e", f"{mb}:{rel_m}", check=False).returncode == 0:
             continue  # present on base: legacy format allowed
         new += 1
+        folder = os.path.dirname(mpath)
+        listed = set()
         for n, digest, p in parse_manifest(mpath):
             if digest is None:
                 continue  # reported by manifest_ok
             if is_absolute(p) or ".." in p.replace("\\", "/").split("/"):
                 bad.append(f"{rel_m}:{n} new manifest must use a relative path inside its folder: {p}")
+            else:
+                listed.add(os.path.normpath(os.path.join(folder, p)))
+        for d, _dirs, files in os.walk(folder):
+            for f in files:
+                full = os.path.join(d, f)
+                if full != mpath and full not in listed:
+                    bad.append(f"{rel_m} does not list {os.path.relpath(full, root)}")
     if bad:
         return Result("manifest_relative", "FAIL", bad)
-    return Result("manifest_relative", "OK", [f"{new} new manifest(s), all relative"])
+    return Result("manifest_relative", "OK", [f"{new} new manifest(s): relative paths, every file listed"])
 
 
-# 7
+# 7 (static text check: it cannot stop a PR that rewrites ci.yml; see AGENTS.md gate rule 5)
 def checker_from_base(root, base):
     p = os.path.join(root, WORKFLOW)
     text = read(root, WORKFLOW) if os.path.isfile(p) else ""
-    missing = [m for m in BASE_MARKERS if m not in text]
-    lines = [f"{WORKFLOW} does not load the checker from the base commit: missing `{m}`" for m in missing]
-    if base and not missing:
-        touched = [r[-1] for r in changed(root, base, "ACDMR", *PROTECTED)]
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    lines = [f"{WORKFLOW} has no non-comment line containing `{m}`" for m in BASE_MARKERS if m not in code]
+    direct = [line.strip() for line in code.splitlines()
+              if re.search(r"python3?\s+\.?/?scripts/ci/checks\.py", line)]
+    lines += [f"{WORKFLOW} runs the PR's own checker: {d}" for d in direct]
+    failed = bool(lines)
+    if base and not failed:
+        touched = [r[1] for r in changed(root, base, None, *PROTECTED)]
         if touched:
             lines.append("NOTICE protected paths changed (Owner must approve explicitly): "
-                         + ", ".join(sorted(touched)))
-    if missing:
+                         + ", ".join(sorted(set(touched))))
+    if failed:
         return Result("checker_from_base", "FAIL", lines)
-    return Result("checker_from_base", "OK", ["workflow runs the base-commit checker"] + lines)
+    return Result("checker_from_base", "OK",
+                  ["workflow text loads the checker from the base commit "
+                   "(static check; a PR that rewrites ci.yml needs Owner review)"] + lines)
 
 
 def report_files(root):
@@ -213,7 +283,7 @@ def report_files(root):
 
 
 def header(path):
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         lines = f.read().splitlines()
     if not lines or lines[0].strip() != "---":
         return None
@@ -290,29 +360,41 @@ def stale_sha(root, base):
 
 
 # 11
+def gh_yaml_files(root):
+    out = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x != ".git"]
+        rel_d = os.path.relpath(d, root)
+        for f in files:
+            if not f.endswith((".yml", ".yaml")):
+                continue
+            if f in ("action.yml", "action.yaml") or rel_d == os.path.join(".github", "workflows"):
+                out.append(os.path.join(d, f))
+    return sorted(out)
+
+
+USES_RE = re.compile(r"(?:^|[\s{,-])uses:\s*['\"]?([^\s'\"#,}]+)")
+
+
 def pins_sha(root, base):
-    files = sorted(glob.glob(os.path.join(root, ".github/workflows/*.y*ml"))
-                   + glob.glob(os.path.join(root, "**/action.y*ml"), recursive=True))
     bad, n = [], 0
-    for p in files:
+    for p in gh_yaml_files(root):
         rel = os.path.relpath(p, root)
         for i, line in enumerate(read(root, rel).splitlines(), 1):
-            m = re.match(r"^\s*(?:-\s*)?uses:\s*['\"]?([^\s'\"#]+)", line)
-            if not m:
-                continue
-            ref = m.group(1)
-            n += 1
-            if ref.startswith("./"):
-                continue
-            if ref.startswith("docker://"):
-                if "@sha256:" not in ref:
-                    bad.append(f"{rel}:{i} docker image not pinned by digest: {ref}")
-                continue
-            if "@" not in ref or not SHA40.match(ref.rsplit("@", 1)[1]):
-                bad.append(f"{rel}:{i} not pinned to a 40-char SHA: {ref}")
+            code = line.split(" #", 1)[0] if not line.lstrip().startswith("#") else ""
+            for ref in USES_RE.findall(code):
+                n += 1
+                if ref.startswith("./"):
+                    continue
+                if ref.startswith("docker://"):
+                    if "@sha256:" not in ref:
+                        bad.append(f"{rel}:{i} docker image not pinned by digest: {ref}")
+                    continue
+                if "@" not in ref or not SHA40.match(ref.rsplit("@", 1)[1]):
+                    bad.append(f"{rel}:{i} not pinned to a 40-char SHA: {ref}")
     if bad:
         return Result("pins_sha", "FAIL", bad)
-    return Result("pins_sha", "OK", [f"{n} uses: line(s), all pinned"])
+    return Result("pins_sha", "OK", [f"{n} uses: reference(s), all pinned"])
 
 
 # 12
@@ -321,7 +403,11 @@ def zizmor_clean(root, base):
     if not exe:
         status = "FAIL" if os.environ.get("CI") else "SKIP"
         return Result("zizmor_clean", status, ["zizmor not installed"])
-    p = subprocess.run([exe, "--offline", "--format", "json", ".github/workflows"],
+    # --no-config / --no-ignores: a PR cannot silence findings with zizmor.yml or
+    # inline ignore comments. --collect=all: workflows, composite actions and
+    # dependabot files, even if .gitignore lists them.
+    p = subprocess.run([exe, "--offline", "--no-config", "--no-ignores", "--collect=all",
+                        "--format", "json", "."],
                        cwd=root, capture_output=True, text=True)
     try:
         findings = json.loads(p.stdout or "[]")

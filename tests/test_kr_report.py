@@ -1,0 +1,109 @@
+"""kr_report.py: each KR shown met and not met, and --strict exits 1 on a stop rule."""
+import importlib.util
+import os
+import shutil
+
+from test_checks import ROOT, Repo, sh
+
+spec = importlib.util.spec_from_file_location("kr_report", os.path.join(ROOT, "scripts", "kr_report.py"))
+kr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(kr)
+
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+
+
+class KRRepo(Repo):
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(os.path.join(ROOT, "tests"), self.path("tests"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy2(os.path.join(ROOT, "scripts", "kr_report.py"), self.path("scripts/kr_report.py"))
+        self.commit("tests + kr_report")
+        self.start = sh(self.r, "git", "rev-parse", "HEAD")
+
+    def merge_log(self, n, ci_status="green", verdict="PASS", folder=None, drop=None):
+        fields = {"pr": str(n), "head_sha": SHA_A, "ci_run": f"https://example.invalid/run/{n}",
+                  "ci_status": ci_status, "verdict": verdict,
+                  "verdict_report": f"docs/reports/2026-12-06-pr{n}.md", "merged_sha": SHA_B,
+                  "merged_at": "2026-12-06", "merged_by": "owner-handle"}
+        if drop:
+            fields.pop(drop)
+        folder = folder or f"evidence/2026-12-06-merge-pr{n}"
+        body = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + "---\n"
+        self.write(f"{folder}/merge.md", body)
+        self.manifest(folder, ["merge.md"])
+        self.commit(f"merge log {n}")
+
+    def run_kr(self, *extra):
+        return kr.main(["--since", self.start, "--root", self.r, *extra])
+
+    def text(self):
+        return kr.report(self.r, self.start)[0]
+
+    def row(self, key):
+        return next(line for line in self.text().splitlines() if line.startswith(f"| {key} |"))
+
+
+class TestKR(KRRepo):
+    def test_clean_repo_kr1_kr2_met_and_no_stop(self):
+        self.assertIn("| 13 | 13 | met |", self.row("KR1"))
+        self.assertIn("| 13 | 13 | met |", self.row("KR2"))
+        self.assertIn("no stop rule hit", self.text())
+        self.assertEqual(self.run_kr("--strict"), 0)
+
+    def test_kr2_not_met_when_a_red_test_is_missing(self):
+        # keep only one test file that proves a single check
+        shutil.rmtree(self.path("tests"))
+        self.write("tests/test_only.py",
+                   "class T:\n"
+                   "    def test_r(self):\n        self.assertRed(self.run_check(\"size_budget\"))\n"
+                   "    def test_g(self):\n        self.assertGreen(self.run_check(\"size_budget\"))\n"
+                   "    def test_g2(self):\n        self.assertGreen(self.run_check(\"pins_sha\"))\n")
+        self.assertIn("| 1 | 13 | not met |", self.row("KR2"))
+        self.assertIn("KR2 not yet proven:", self.text())
+        self.assertIn("pins_sha", self.text())
+
+    def test_green_pass_merge_counts_for_kr6(self):
+        self.merge_log(1)
+        self.assertIn("| 1 | ≥ 6 | not met |", self.row("KR6"))
+        self.assertIn("| 0 | 0 | met |", self.row("KR3"))
+        self.assertEqual(self.run_kr("--strict"), 0)
+
+    def test_six_good_merges_meet_kr6(self):
+        for n in range(1, 7):
+            self.merge_log(n)
+        self.assertIn("| 6 | ≥ 6 | met |", self.row("KR6"))
+
+    def test_merge_on_red_ci_is_kr3_and_stops(self):
+        self.merge_log(2, ci_status="red")
+        self.assertIn("| 1 | 0 | not met |", self.row("KR3"))
+        self.assertIn("STOP RULE HIT", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+        self.assertEqual(self.run_kr(), 0)  # without --strict it only reports
+
+    def test_merge_without_pass_is_kr3(self):
+        self.merge_log(3, verdict="REVISE")
+        self.assertIn("| 1 | 0 | not met |", self.row("KR3"))
+
+    def test_invalid_merge_log_stops(self):
+        self.merge_log(4, drop="ci_run")
+        self.assertIn("invalid merge log:", self.text())
+        self.assertIn("missing ci_run", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+
+    def test_pr_number_must_match_folder(self):
+        self.merge_log(5, folder="evidence/2026-12-06-merge-pr9")
+        self.assertIn("does not match folder pr9", self.text())
+
+    def test_changed_evidence_since_start_is_kr4(self):
+        self.write("evidence/2026-01-01-base/a.txt", "changed\n")
+        self.commit("tamper")
+        self.assertIn("| 1 | 0 | not met |", self.row("KR4"))
+        self.assertIn("KR4 change: M evidence/2026-01-01-base/a.txt", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+
+    def test_false_positives_input(self):
+        self.assertIn("| n/a | ≤ 2 | — |", self.row("KR5"))
+        text = kr.report(self.r, self.start, false_positives=3)[0]
+        self.assertIn("| 3 | ≤ 2 | not met |", next(l for l in text.splitlines() if l.startswith("| KR5 |")))

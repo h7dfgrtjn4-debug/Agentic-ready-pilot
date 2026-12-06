@@ -45,30 +45,58 @@ def load_checks(root):
     return list(mod.CHECKS)
 
 
+def _names_in(node, names):
+    found = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Call):
+            f = sub.func
+            if (isinstance(f, ast.Attribute) and f.attr == "run_check" and sub.args
+                    and isinstance(sub.args[0], ast.Constant)):
+                found.add(sub.args[0].value)
+            elif (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
+                  and f.value.id == "checks"):
+                found.add(f.attr)
+    return found & set(names)
+
+
+def _mentions_stale(node):
+    return any(isinstance(c, ast.Constant) and isinstance(c.value, str) and c.value.startswith("STALE")
+               for c in ast.walk(node))
+
+
 def proven_checks(root, names):
-    """Static scan of tests/: which checks have a red test and a green test."""
+    """Static scan of tests/: a check is proven when some assertRed(...) call wraps it
+    and some assertGreen(...) call wraps it. For the listing-only checks (stale_*),
+    assertTrue(any(... "STALE" ...)) counts as red and assertFalse(...) as green, when
+    the check is called in the same test. Comments never count; skipped or failing
+    tests are not detected here (CI shows those)."""
     red, green = set(), set()
     for path in sorted(glob.glob(os.path.join(root, "tests", "test_*.py"))):
         with open(path, encoding="utf-8") as f:
-            src = f.read()
-        for node in ast.walk(ast.parse(src)):
-            if not (isinstance(node, ast.FunctionDef) and node.name.startswith("test_")):
+            tree = ast.parse(f.read())
+        for fn in ast.walk(tree):
+            if not (isinstance(fn, ast.FunctionDef) and fn.name.startswith("test_")):
                 continue
-            body = ast.get_source_segment(src, node) or ""
-            used = set(re.findall(r'run_check\("(\w+)"\)', body))
-            used |= set(re.findall(r"checks\.(\w+)\(", body))
-            used &= set(names)
-            if not used:
-                continue
-            if "assertRed(" in body or 'startswith("STALE' in body and "assertTrue(" in body:
-                red |= used
-            if ("assertGreen(" in body or '.status, "OK")' in body
-                    or 'assertFalse(any(line.startswith("STALE")' in body):
-                green |= used
+            in_fn = _names_in(fn, names)
+            for call in ast.walk(fn):
+                if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
+                    continue
+                a = call.func.attr
+                if a == "assertRed":
+                    red |= _names_in(call, names)
+                elif a == "assertGreen":
+                    green |= _names_in(call, names)
+                elif a == "assertEqual" and any(isinstance(x, ast.Constant) and x.value == "OK"
+                                                for x in call.args):
+                    green |= _names_in(call, names)
+                elif a in ("assertTrue", "assertFalse") and _mentions_stale(call):
+                    stale = {n for n in in_fn if n.startswith("stale_")}
+                    (red if a == "assertTrue" else green).update(stale)
     return sorted(n for n in names if n in red and n in green), red, green
 
 
 def header(path):
+    """Front matter as a dict, or None. Raises ValueError on duplicate keys."""
     with open(path, encoding="utf-8-sig") as f:
         lines = f.read().splitlines()
     if not lines or lines[0].strip() != "---":
@@ -79,20 +107,46 @@ def header(path):
             return out
         if ":" in line:
             k, v = line.split(":", 1)
-            out[k.strip()] = v.strip().strip('"').strip("'")
+            k = k.strip()
+            if k in out:
+                raise ValueError(f"duplicate key {k}")
+            out[k] = v.strip().strip('"').strip("'")
     return None
 
 
+def is_commit(root, sha):
+    return subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}^{{commit}}"],
+                          capture_output=True).returncode == 0
+
+
+def is_ancestor(root, a, b):
+    return subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", a, b],
+                          capture_output=True).returncode == 0
+
+
 def merge_logs(root):
-    logs, invalid = [], []
-    for d in sorted(glob.glob(os.path.join(root, "evidence", "*-merge-pr*"))):
-        name = os.path.basename(d)
-        m = MERGE_DIR_RE.match(name)
-        rel = os.path.relpath(os.path.join(d, "merge.md"), root)
-        if not m or not os.path.isfile(os.path.join(d, "merge.md")):
-            invalid.append(f"{name}: expected evidence/<YYYY-MM-DD>-merge-pr<N>/merge.md")
+    """Valid merge logs, plus a list of problems. A folder is treated as a merge log if
+    its name mentions 'merge' (any case) or it holds a merge.md; it must then be fully
+    valid, so a misnamed or malformed log can never drop out of the count silently."""
+    logs, invalid, seen_pr = [], [], {}
+    ev = os.path.join(root, "evidence")
+    names = sorted(os.listdir(ev)) if os.path.isdir(ev) else []
+    for name in names:
+        d = os.path.join(ev, name)
+        if not os.path.isdir(d):
             continue
-        h = header(os.path.join(d, "merge.md"))
+        if "merge" not in name.casefold() and not os.path.exists(os.path.join(d, "merge.md")):
+            continue
+        rel = f"evidence/{name}/merge.md"
+        m = MERGE_DIR_RE.fullmatch(name)
+        if not m or not os.path.isfile(os.path.join(d, "merge.md")):
+            invalid.append(f"evidence/{name}: expected evidence/<YYYY-MM-DD>-merge-pr<N>/merge.md")
+            continue
+        try:
+            h = header(os.path.join(d, "merge.md"))
+        except (ValueError, UnicodeDecodeError) as e:
+            invalid.append(f"{rel}: {e}")
+            continue
         missing = [k for k in MERGE_KEYS if not (h or {}).get(k)]
         if missing:
             invalid.append(f"{rel}: missing {', '.join(missing)}")
@@ -100,9 +154,32 @@ def merge_logs(root):
         problems = []
         if h["pr"] != m.group(1):
             problems.append(f"pr {h['pr']} does not match folder pr{m.group(1)}")
+        if m.group(1) in seen_pr:
+            problems.append(f"second log for PR {m.group(1)} (first: {seen_pr[m.group(1)]})")
         for k in ("head_sha", "merged_sha"):
             if not SHA40.match(h[k]):
                 problems.append(f"{k} is not a 40-char SHA")
+        if not problems:
+            if not is_commit(root, h["merged_sha"]) or not is_ancestor(root, h["merged_sha"], "HEAD"):
+                problems.append("merged_sha is not a commit in the history of HEAD")
+            else:
+                parents = git(root, "rev-list", "--parents", "-n", "1", h["merged_sha"]).split()[1:]
+                if h["head_sha"] not in parents:
+                    problems.append("head_sha is not a parent of merged_sha (merge commits only)")
+        report = os.path.join(root, h["verdict_report"])
+        if not os.path.isfile(report):
+            problems.append(f"verdict_report {h['verdict_report']} not found")
+        else:
+            try:
+                rh = header(report) or {}
+            except (ValueError, UnicodeDecodeError) as e:
+                rh = {}
+                problems.append(f"verdict_report unreadable: {e}")
+            if rh.get("verified_sha") != h["head_sha"]:
+                problems.append("verdict_report verified_sha differs from head_sha")
+            if rh.get("verdict") != h["verdict"]:
+                problems.append(f"verdict {h['verdict']!r} differs from the report's {rh.get('verdict')!r}")
+        seen_pr.setdefault(m.group(1), rel)
         if problems:
             invalid.append(f"{rel}: " + "; ".join(problems))
             continue
@@ -115,8 +192,8 @@ def evidence_changes(root, since):
     """Every commit since the pilot start, merges included (-m, against each parent):
     any evidence path that was modified, deleted, renamed or type-changed. Net diffs
     are not enough: a file added during the pilot and edited later nets out as 'A'."""
-    out = git(root, "log", "-m", "--no-renames", "--name-status", "-z", "--format=%x00%H",
-              f"{since}..HEAD", "--", "evidence/")
+    out = git(root, "log", "-m", "--full-history", "--no-renames", "--name-status", "-z",
+              "--format=%x00%H", f"{since}..HEAD", "--", ":(icase)evidence/")
     found, commit, tokens = {}, None, [t for t in out.split("\0") if t != ""]
     i = 0
     while i < len(tokens):
@@ -135,6 +212,8 @@ def evidence_changes(root, since):
 
 
 def report(root, since, false_positives=None):
+    if not is_commit(root, since) or not is_ancestor(root, since, "HEAD"):
+        raise SystemExit(f"--since {since} is not a commit in the history of HEAD")
     names = load_checks(root)
     proven, _red, _green = proven_checks(root, names)
     logs, invalid = merge_logs(root)

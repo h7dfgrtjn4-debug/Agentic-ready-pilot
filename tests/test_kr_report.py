@@ -22,18 +22,37 @@ class KRRepo(Repo):
         self.commit("tests + kr_report")
         self.start = sh(self.r, "git", "rev-parse", "HEAD")
 
-    def merge_log(self, n, ci_status="green", verdict="PASS", folder=None, drop=None):
-        fields = {"pr": str(n), "head_sha": SHA_A, "ci_run": f"https://example.invalid/run/{n}",
-                  "ci_status": ci_status, "verdict": verdict,
-                  "verdict_report": f"docs/reports/2026-12-06-pr{n}.md", "merged_sha": SHA_B,
-                  "merged_at": "2026-12-06", "merged_by": "owner-handle"}
+    def pr_merge(self, n, ci_status="green", verdict="PASS", folder=None, drop=None,
+                 extra_lines="", report_verdict=None, merged_override=None, head_override=None,
+                 write_report=True):
+        """A real merge: feature branch -> --no-ff merge into 'pr', then the records
+        (reviewer report + merge log) in a follow-up commit, as docs/MERGE-LOG.md says."""
+        sh(self.r, "git", "checkout", "-q", "-b", f"f{n}")
+        self.write(f"feature/f{n}.txt", f"feature {n}\n")
+        self.commit(f"feature {n}")
+        head = sh(self.r, "git", "rev-parse", "HEAD")
+        sh(self.r, "git", "checkout", "-q", "pr")
+        sh(self.r, "git", "merge", "-q", "--no-ff", "-m", f"Merge PR #{n}", f"f{n}")
+        merged = sh(self.r, "git", "rev-parse", "HEAD")
+        report = f"docs/reports/2026-12-06-pr{n}.md"
+        if write_report:
+            self.report(report, verdict=report_verdict or verdict, sha=head)
+        fields = {"pr": str(n), "head_sha": head_override or head,
+                  "ci_run": f"https://example.invalid/run/{n}", "ci_status": ci_status,
+                  "verdict": verdict, "verdict_report": report,
+                  "merged_sha": merged_override or merged, "merged_at": "2026-12-06",
+                  "merged_by": "owner-handle"}
         if drop:
             fields.pop(drop)
         folder = folder or f"evidence/2026-12-06-merge-pr{n}"
-        body = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + "---\n"
+        body = "---\n" + "".join(f"{k}: {v}\n" for k, v in fields.items()) + extra_lines + "---\n"
         self.write(f"{folder}/merge.md", body)
         self.manifest(folder, ["merge.md"])
-        self.commit(f"merge log {n}")
+        self.commit(f"records PR {n}")
+        return head, merged
+
+    def merge_log(self, n, **kw):  # backwards-compatible name used by the tests below
+        return self.pr_merge(n, **kw)
 
     def run_kr(self, *extra):
         return kr.main(["--since", self.start, "--root", self.r, *extra])
@@ -131,6 +150,79 @@ class TestKR(KRRepo):
         sh(self.r, "git", "checkout", "-q", "pr")
         sh(self.r, "git", "merge", "-q", "--no-ff", "-m", "merge side2", "side2")
         self.assertIn("| 0 | 0 | met |", self.row("KR4"))
+
+    # --- PR-2 review findings (REVISE on 4415617) ---
+    def test_b1_misnamed_merge_folder_is_invalid_not_skipped(self):
+        self.pr_merge(1, ci_status="red", folder="evidence/2026-12-06-merge-PR1")
+        self.assertIn("expected evidence/<YYYY-MM-DD>-merge-pr<N>/merge.md", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+
+    def test_b1_folder_without_merge_word_but_with_merge_md_is_checked(self):
+        self.pr_merge(1, ci_status="red", folder="evidence/2026-12-06-records")
+        self.assertIn("evidence/2026-12-06-records: expected", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+
+    def test_b2_duplicate_key_is_invalid(self):
+        self.pr_merge(1, ci_status="red", extra_lines="ci_status: green\n")
+        self.assertIn("duplicate key ci_status", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+
+    def test_b3_second_log_for_same_pr_is_invalid(self):
+        self.pr_merge(1)
+        self.write("evidence/2026-12-07-merge-pr1/merge.md",
+                   open(self.path("evidence/2026-12-06-merge-pr1/merge.md")).read())
+        self.manifest("evidence/2026-12-07-merge-pr1", ["merge.md"])
+        self.commit("copy log")
+        self.assertIn("second log for PR 1", self.text())
+        self.assertIn("| 1 | ≥ 6 | not met |", self.row("KR6"))
+
+    def test_b3_made_up_merged_sha_is_invalid(self):
+        self.pr_merge(1, merged_override="c" * 40)
+        self.assertIn("merged_sha is not a commit in the history of HEAD", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+
+    def test_head_must_be_parent_of_merge(self):
+        self.pr_merge(1, head_override=self.base)
+        self.assertIn("head_sha is not a parent of merged_sha", self.text())
+
+    def test_report_must_exist_and_match(self):
+        self.pr_merge(1, write_report=False)
+        self.assertIn("not found", self.text())
+        self.pr_merge(2, verdict="PASS", report_verdict="REVISE")
+        self.assertIn("differs from the report's 'REVISE'", self.text())
+
+    def test_non_utf8_merge_log_is_invalid_not_a_crash(self):
+        self.pr_merge(1)
+        with open(self.path("evidence/2026-12-06-merge-pr1/merge.md"), "ab") as f:
+            f.write(b"\xff\xfe bad bytes\n")
+        self.assertIn("evidence/2026-12-06-merge-pr1/merge.md:", self.text())
+
+    def test_kr2_needs_red_and_green_wrapping_the_same_check(self):
+        shutil.rmtree(self.path("tests"))
+        self.write("tests/test_only.py",
+                   "class T:\n"
+                   "    def test_mixed(self):\n"
+                   "        self.assertRed(self.run_check(\"size_budget\"))\n"
+                   "        self.assertGreen(self.run_check(\"pins_sha\"))\n"
+                   "    def test_comment_only(self):\n"
+                   "        # self.assertRed(self.run_check(\"pins_sha\"))\n"
+                   "        self.assertGreen(self.run_check(\"secret_scan\"))\n")
+        self.assertIn("| 0 | 13 | not met |", self.row("KR2"))
+
+    def test_since_must_be_an_ancestor(self):
+        sh(self.r, "git", "checkout", "-q", "--orphan", "other")
+        sh(self.r, "git", "commit", "-q", "--allow-empty", "-m", "unrelated")
+        other = sh(self.r, "git", "rev-parse", "HEAD")
+        sh(self.r, "git", "checkout", "-q", "-f", "pr")
+        with self.assertRaises(SystemExit):
+            kr.report(self.r, other)
+
+    def test_case_variant_evidence_path_counts_for_kr4(self):
+        self.write("Evidence/2026-01-01-base/a.txt", "x\n")
+        self.commit("add shadow")
+        self.write("Evidence/2026-01-01-base/a.txt", "y\n")
+        self.commit("edit shadow")
+        self.assertIn("M Evidence/2026-01-01-base/a.txt", self.text())
 
     def test_false_positives_input(self):
         self.assertIn("| n/a | ≤ 2 | — |", self.row("KR5"))

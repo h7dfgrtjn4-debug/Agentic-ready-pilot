@@ -4,6 +4,7 @@ Each test builds a throwaway git repo from this repo's files, commits it as
 the base, then changes it the way a pull request would.
 """
 import datetime as dt
+import glob
 import importlib.util
 import os
 import shutil
@@ -48,6 +49,10 @@ class Repo(unittest.TestCase):
                                 ignore=shutil.ignore_patterns("__pycache__"))
             else:
                 shutil.copy2(src, dst)
+        # the fixture must not inherit this repo's real reports (their SHAs are not in its history)
+        for rep in glob.glob(os.path.join(self.r, "docs", "reports", "*.md")):
+            if os.path.basename(rep).lower() != "readme.md":
+                os.remove(rep)
         self.ev = os.path.join(self.r, "evidence", "2026-01-01-base")
         os.makedirs(self.ev)
         self.write("evidence/2026-01-01-base/a.txt", "alpha\n")

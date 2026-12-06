@@ -117,7 +117,7 @@ def evidence_changes(root, since):
     are not enough: a file added during the pilot and edited later nets out as 'A'."""
     out = git(root, "log", "-m", "--no-renames", "--name-status", "-z", "--format=%x00%H",
               f"{since}..HEAD", "--", "evidence/")
-    found, commit, tokens = [], None, [t for t in out.split("\0") if t != ""]
+    found, commit, tokens = {}, None, [t for t in out.split("\0") if t != ""]
     i = 0
     while i < len(tokens):
         t = tokens[i].strip("\n")
@@ -127,10 +127,11 @@ def evidence_changes(root, since):
         status, path = t, tokens[i + 1] if i + 1 < len(tokens) else ""
         i += 2
         if status != "A":
-            entry = f"{status} {path} (commit {commit[:12] if commit else '?'})"
-            if entry not in found:
-                found.append(entry)
-    return found
+            commits = found.setdefault(f"{status} {path}", [])
+            short = commit[:12] if commit else "?"
+            if short not in commits:
+                commits.append(short)
+    return [f"{k} (commit {', '.join(v)})" for k, v in found.items()]
 
 
 def report(root, since, false_positives=None):

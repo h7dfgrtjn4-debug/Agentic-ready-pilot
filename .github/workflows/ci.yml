@@ -71,5 +71,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install zizmor (pinned by hash)
+        run: python3 -m pip install --user --disable-pip-version-check --require-hashes -r .github/zizmor-requirements.txt
       - name: Run unit tests
-        run: python3 -m unittest discover -s tests -v
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          python3 -m unittest discover -s tests -v

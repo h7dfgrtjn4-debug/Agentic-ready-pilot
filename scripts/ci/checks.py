@@ -26,7 +26,7 @@ SIZE_BUDGET = 6144
 LINKS = ("CLAUDE.md", ".github/copilot-instructions.md")
 SKILL_RE = re.compile(r"`skill:([a-z0-9][a-z0-9-]*)`")
 EVIDENCE = "evidence"
-FOLDER_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
+FOLDER_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*", re.ASCII)
 MANIFEST = "MANIFEST.sha256"
 REPORTS = "docs/reports"
 VERDICTS = ("PASS", "PASS WITH FOLLOW-UPS", "REVISE", "BLOCKED", "STALE")
@@ -153,12 +153,16 @@ def evidence_append_only(root, base):
         else:
             new_folders.add(parts[1])
     for name in sorted(new_folders):
-        if not FOLDER_RE.match(name):
+        if not FOLDER_RE.fullmatch(name) or parse_date(name[:10]) is None:
             bad.append(f"new folder evidence/{name}/ must be named YYYY-MM-DD-<lowercase-slug>")
         if fold(name) in base_folded:
             bad.append(f"new folder evidence/{name}/ collides with existing "
                        f"evidence/{base_folded[fold(name)]}/ on case-insensitive disks")
     bad += [f"symlink {p} (symlinks are not allowed under evidence/)" for p in evidence_symlinks(root)]
+    tops = {p.split("/", 1)[0] for p in
+            git(root, "ls-files", "-co", "--exclude-standard", "-z").stdout.split("\0") if "/" in p}
+    bad += [f"{t}/ shadows {EVIDENCE}/ on case-insensitive disks" for t in sorted(tops)
+            if fold(t) == fold(EVIDENCE) and t != EVIDENCE]
     if bad:
         return Result("evidence_append_only", "FAIL", bad)
     return Result("evidence_append_only", "OK", ["only new evidence folders added; no symlinks"])
@@ -394,12 +398,24 @@ def gh_yaml_files(root):
 USES_RE = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([^\s'"#,}]+)""")
 
 
+ESCAPED_KEY_RE = re.compile(r'"[^"]*\\[^"]*"\s*:')
+BLOCK_RE = re.compile(r":\s*[|>][0-9+-]*\s*(?:#.*)?$")
+
+
 def pins_sha(root, base):
     bad, n = [], 0
     for p in gh_yaml_files(root):
         rel = os.path.relpath(p, root)
+        block_indent = None  # inside a | or > block scalar: lines are text, not keys
         for i, line in enumerate(read(root, rel).splitlines(), 1):
+            indent = len(line) - len(line.lstrip())
+            if block_indent is not None:
+                if not line.strip() or indent > block_indent:
+                    continue
+                block_indent = None
             code = line.split(" #", 1)[0] if not line.lstrip().startswith("#") else ""
+            if ESCAPED_KEY_RE.search(code):
+                bad.append(f"{rel}:{i} escaped YAML key (hides what the key is): {code.strip()}")
             for ref in USES_RE.findall(code):
                 n += 1
                 if ref.startswith("./"):
@@ -410,6 +426,8 @@ def pins_sha(root, base):
                     continue
                 if "@" not in ref or not SHA40.match(ref.rsplit("@", 1)[1]):
                     bad.append(f"{rel}:{i} not pinned to a 40-char SHA: {ref}")
+            if BLOCK_RE.search(code):
+                block_indent = indent
     if bad:
         return Result("pins_sha", "FAIL", bad)
     return Result("pins_sha", "OK", [f"{n} uses: reference(s), all pinned"])
@@ -427,10 +445,18 @@ def zizmor_clean(root, base):
     p = subprocess.run([exe, "--offline", "--no-config", "--no-ignores", "--collect=all",
                         "--format", "json", "."],
                        cwd=root, capture_output=True, text=True)
+    # zizmor exits 0 (no findings) or 10-14 (findings by max severity). Anything else,
+    # or output that is not a JSON list, means no audit happened: a crash is a FAIL.
+    if p.returncode not in (0, 10, 11, 12, 13, 14):
+        return Result("zizmor_clean", "FAIL",
+                      [f"zizmor exited {p.returncode}: no audit was performed",
+                       *[line for line in p.stderr.strip().splitlines() if "INFO" not in line][-5:]])
     try:
-        findings = json.loads(p.stdout or "[]")
-    except json.JSONDecodeError:
-        return Result("zizmor_clean", "FAIL", ["zizmor output not JSON", p.stderr.strip()[:500]])
+        findings = json.loads(p.stdout)
+        if not isinstance(findings, list):
+            raise ValueError("not a list")
+    except ValueError:
+        return Result("zizmor_clean", "FAIL", ["zizmor output is not a JSON list", p.stderr.strip()[-500:]])
     high = [f for f in findings
             if str(f.get("determinations", {}).get("severity", "")).lower() == "high"]
     lines = [f"{f.get('ident')}: {f.get('desc')}" for f in high]

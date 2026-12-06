@@ -1,0 +1,13 @@
+# B1 reproduction: workflow step with escaped key "u\x73es": actions/checkout@v4
+## checker at e87fcad
+[OK] pins_sha
+    2 uses: reference(s), all pinned
+[OK] zizmor_clean
+    0 high finding(s); 0 lower
+1/1 not failing
+## checker at 8f6213b
+[FAIL] pins_sha
+    .github/workflows/b1.yml:7 escaped YAML key (hides what the key is): - "u\x73es": actions/checkout@v4
+[FAIL] zizmor_clean
+    zizmor exited 1: no audit was performed
+       4: __libc_start_call_main

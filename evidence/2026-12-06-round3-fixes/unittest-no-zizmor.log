@@ -1,0 +1,4 @@
+$ CI=true PATH=<python3,git,coreutils only, no zizmor> python3 -m unittest discover -s tests   # on 8f6213b58a3877015764fe2ec76676e1c2ff2748
+Ran 74 tests in 8.985s
+OK (skipped=5)
+exit=0

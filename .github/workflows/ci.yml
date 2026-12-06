@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks (base-commit checker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install zizmor (pinned)
+        run: python3 -m pip install --user --disable-pip-version-check zizmor==1.33.1
+
+      - name: Run the checker from the base commit
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          if [ "$EVENT" = "pull_request" ]; then
+            BASE="$PR_BASE"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            BASE="$PUSH_BEFORE"
+          else
+            BASE="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
+          fi
+          # The PR cannot change the checker that judges it: load it from BASE.
+          if git cat-file -e "$BASE:scripts/ci/checks.py" 2>/dev/null; then
+            git show "$BASE:scripts/ci/checks.py" > "$RUNNER_TEMP/base_checks.py"
+          else
+            echo "::notice::no checker on base commit yet (bootstrap); using this commit's checker"
+            cp scripts/ci/checks.py "$RUNNER_TEMP/base_checks.py"
+          fi
+          python3 "$RUNNER_TEMP"/base_checks.py all --base "$BASE"
+
+  tests:
+    name: unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v

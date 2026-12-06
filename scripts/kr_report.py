@@ -128,7 +128,7 @@ def merge_logs(root):
     """Valid merge logs, plus a list of problems. A folder is treated as a merge log if
     its name mentions 'merge' (any case) or it holds a merge.md; it must then be fully
     valid, so a misnamed or malformed log can never drop out of the count silently."""
-    logs, invalid, seen_pr = [], [], {}
+    logs, invalid, seen_pr, seen_sha = [], [], {}, {}
     ev = os.path.join(root, "evidence")
     names = sorted(os.listdir(ev)) if os.path.isdir(ev) else []
     for name in names:
@@ -159,15 +159,23 @@ def merge_logs(root):
         for k in ("head_sha", "merged_sha"):
             if not SHA40.match(h[k]):
                 problems.append(f"{k} is not a 40-char SHA")
+        for k in ("head_sha", "merged_sha"):
+            if h[k] in seen_sha:
+                problems.append(f"{k} already used by {seen_sha[h[k]]}")
         if not problems:
             if not is_commit(root, h["merged_sha"]) or not is_ancestor(root, h["merged_sha"], "HEAD"):
                 problems.append("merged_sha is not a commit in the history of HEAD")
             else:
                 parents = git(root, "rev-list", "--parents", "-n", "1", h["merged_sha"]).split()[1:]
-                if h["head_sha"] not in parents:
-                    problems.append("head_sha is not a parent of merged_sha (merge commits only)")
+                if len(parents) < 2 or parents[1] != h["head_sha"]:
+                    problems.append("head_sha is not the second parent of merged_sha (merge commits only)")
+        rep_rel = os.path.normpath(h["verdict_report"])
+        if not (rep_rel.startswith("docs" + os.sep + "reports" + os.sep) and rep_rel.endswith(".md")):
+            problems.append("verdict_report must be a .md file under docs/reports/")
         report = os.path.join(root, h["verdict_report"])
-        if not os.path.isfile(report):
+        if problems and any("docs/reports" in x for x in problems):
+            pass
+        elif not os.path.isfile(report):
             problems.append(f"verdict_report {h['verdict_report']} not found")
         else:
             try:
@@ -180,6 +188,8 @@ def merge_logs(root):
             if rh.get("verdict") != h["verdict"]:
                 problems.append(f"verdict {h['verdict']!r} differs from the report's {rh.get('verdict')!r}")
         seen_pr.setdefault(m.group(1), rel)
+        for k in ("head_sha", "merged_sha"):
+            seen_sha.setdefault(h[k], rel)
         if problems:
             invalid.append(f"{rel}: " + "; ".join(problems))
             continue

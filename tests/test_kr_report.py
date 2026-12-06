@@ -183,7 +183,7 @@ class TestKR(KRRepo):
 
     def test_head_must_be_parent_of_merge(self):
         self.pr_merge(1, head_override=self.base)
-        self.assertIn("head_sha is not a parent of merged_sha", self.text())
+        self.assertIn("head_sha is not the second parent of merged_sha", self.text())
 
     def test_report_must_exist_and_match(self):
         self.pr_merge(1, write_report=False)
@@ -223,6 +223,43 @@ class TestKR(KRRepo):
         self.write("Evidence/2026-01-01-base/a.txt", "y\n")
         self.commit("edit shadow")
         self.assertIn("M Evidence/2026-01-01-base/a.txt", self.text())
+
+    # --- PR-2 round-2 findings (REVISE on d6c1cbf) ---
+    def test_n1_logs_reusing_one_merge_are_invalid(self):
+        head, merged = self.pr_merge(1)
+        body = open(self.path("evidence/2026-12-06-merge-pr1/merge.md")).read()
+        for n in range(2, 7):
+            self.write(f"evidence/2026-12-06-merge-pr{n}/merge.md", body.replace("pr: 1", f"pr: {n}"))
+            self.manifest(f"evidence/2026-12-06-merge-pr{n}", ["merge.md"])
+        self.commit("five copies")
+        self.assertIn("| 1 | ≥ 6 | not met |", self.row("KR6"))
+        self.assertIn("merged_sha already used by", self.text())
+        self.assertEqual(self.run_kr("--strict"), 1)
+
+    def test_head_as_first_parent_is_invalid(self):
+        sh(self.r, "git", "checkout", "-q", "-b", "f1")
+        self.write("feature/x.txt", "x\n"); self.commit("feature")
+        sh(self.r, "git", "checkout", "-q", "pr")
+        before = sh(self.r, "git", "rev-parse", "HEAD")
+        sh(self.r, "git", "merge", "-q", "--no-ff", "-m", "merge", "f1")
+        merged = sh(self.r, "git", "rev-parse", "HEAD")
+        self.report("docs/reports/r1.md", sha=before)
+        self.write("evidence/2026-12-06-merge-pr1/merge.md",
+                   f"---\npr: 1\nhead_sha: {before}\nci_run: x\nci_status: green\nverdict: PASS\n"
+                   f"verdict_report: docs/reports/r1.md\nmerged_sha: {merged}\nmerged_at: 2026-12-06\n"
+                   "merged_by: o\n---\n")
+        self.manifest("evidence/2026-12-06-merge-pr1", ["merge.md"])
+        self.commit("records")
+        self.assertIn("not the second parent", self.text())
+
+    def test_report_outside_docs_reports_is_invalid(self):
+        self.pr_merge(1)
+        p = self.path("evidence/2026-12-06-merge-pr1/merge.md")
+        body = open(p).read().replace("docs/reports/2026-12-06-pr1.md", "evidence/2026-12-06-merge-pr1/merge.md")
+        self.write("evidence/2026-12-07-merge-pr2/merge.md", body.replace("pr: 1", "pr: 2"))
+        self.manifest("evidence/2026-12-07-merge-pr2", ["merge.md"])
+        self.commit("bad report path")
+        self.assertIn("verdict_report must be a .md file under docs/reports/", self.text())
 
     def test_false_positives_input(self):
         self.assertIn("| n/a | ≤ 2 | — |", self.row("KR5"))

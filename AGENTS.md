@@ -10,13 +10,15 @@ verdicts bound to a SHA, hardened GitHub Actions. Owner: Yacht.
 Group rules live in the AI Office HQ brief (`claude/00-HQ-OPERATING-BRIEF.md`
 in the AI Office project); this file is the repo-level subset.
 
-## Roles
+## Roles (full cards and prompts: `docs/ROLES.md`)
 | Role | Who | Does |
 |---|---|---|
-| Owner | Yacht | Approves and merges. Nobody else merges. |
-| Builder | Codex | Branch + PR from a handoff contract. |
-| Reviewer | Claude, fresh context | Verdict on a named SHA. Never reviews own work. |
-| Independent QA | Grok | Re-runs checks on the same SHA. |
+| Owner | Yacht | Approves, merges, pushes records. Nobody else merges. |
+| Supervisor | ChatGPT | Writes handoff contracts; keeps the queue. |
+| Builder | Codex | Branch + PR from a contract. Never reviews own work. |
+| Reviewer | Claude, fresh context | Verdict on the head SHA. Claude-built work goes to Grok or Codex. |
+| Independent QA | Grok | Weekly audit; checks every merge has a log. |
+Two REVISE verdicts on one PR = stop; the Owner decides what happens next.
 
 ## Merge gate A (no ruleset on this plan, so it is a process)
 1. CI red on the PR head SHA = verdict REVISE. Stop reading.

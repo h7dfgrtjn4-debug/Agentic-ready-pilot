@@ -9,8 +9,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Cancel superseded PR runs only; every push to main keeps its own run.
+  # PRs share a group per branch (superseded runs are cancelled); every push to
+  # main gets its own group so no merge is left without a run.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

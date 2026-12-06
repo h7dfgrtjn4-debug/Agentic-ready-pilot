@@ -22,8 +22,8 @@ in the AI Office project); this file is the repo-level subset.
 1. CI red on the PR head SHA = verdict REVISE. Stop reading.
 2. Owner merges only when CI is green AND the reviewer gave PASS or
    PASS WITH FOLLOW-UPS on that same head SHA.
-3. Every merge adds `evidence/<YYYY-MM-DD>-merges/merges.md`: PR, head SHA,
-   green CI run link, verdict link.
+3. Every merge adds a new folder `evidence/<YYYY-MM-DD>-merge-pr<N>/` with
+   `merge.md` (PR, head SHA, green CI run link, verdict link) and a manifest.
 4. Weekly, the reviewer audits merges for any made on red CI (pilot KR3 = 0).
 5. A PR that touches `scripts/ci/` or `.github/` needs explicit Owner approval
    in the PR, because CI runs from the PR's workflow file.
@@ -39,7 +39,8 @@ in the AI Office project); this file is the repo-level subset.
 | Human-controlled | merge, repo settings, secrets, plan upgrades, publishing, contacting people, deleting data | Stop and ask the Owner. |
 
 ## Evidence
-- One folder per run: `evidence/<YYYY-MM-DD>-<slug>/`.
+- One folder per run: `evidence/<YYYY-MM-DD>-<slug>/`, slug lowercase
+  `a-z0-9-` (CI rejects other names and case-only clashes).
 - Include the commands, their raw output and the SHA they ran on.
 - Add `MANIFEST.sha256` with paths relative to the folder
   (`cd` into it, then `sha256sum <files> > MANIFEST.sha256`).

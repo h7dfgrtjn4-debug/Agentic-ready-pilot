@@ -16,5 +16,5 @@ Linked handoff contract / objective:
 ## Merge gate A (Owner)
 - [ ] CI green on the head SHA
 - [ ] Reviewer verdict PASS / PASS WITH FOLLOW-UPS on the same SHA: <link>
-- [ ] Merge recorded in `evidence/<date>-merges/merges.md`
+- [ ] Merge recorded in a new folder `evidence/<date>-merge-pr<N>/merge.md`
 - [ ] Merge commit or rebase (no squash)

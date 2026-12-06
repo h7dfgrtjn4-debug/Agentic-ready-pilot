@@ -442,6 +442,33 @@ class TestReviewFindings(Repo):
 
 
 @unittest.skipUnless(shutil.which("zizmor"), "zizmor not installed")
+class TestRound2Findings(Repo):
+    def test_folder_name_must_match_pattern(self):
+        self.write("evidence/Notes/run.log", "x\n")
+        self.manifest("evidence/Notes", ["run.log"])
+        self.commit("bad name")
+        self.assertRed(self.run_check("evidence_append_only"), because="must be named YYYY-MM-DD-")
+
+    def test_case_only_collision_is_red(self):
+        self.write("evidence/2026-01-01-BASE/a.txt", "fake\n")
+        self.manifest("evidence/2026-01-01-BASE", ["a.txt"])
+        self.commit("case clash")
+        self.assertRed(self.run_check("evidence_append_only"), because="collides with existing")
+
+    def test_quoted_uses_key_is_checked(self):
+        self.write(".github/workflows/q.yml",
+                   'on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
+                   '    steps:\n      - "uses": some-org/other@v1\n')
+        self.assertRed(self.run_check("pins_sha"), because="some-org/other@v1")
+
+    def test_uses_inside_run_text_is_not_flagged(self):
+        self.write(".github/workflows/t.yml",
+                   'on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
+                   '    steps:\n      - run: echo uses: nothing\n')
+        self.assertGreen(self.run_check("pins_sha"))
+
+
+@unittest.skipUnless(shutil.which("zizmor"), "zizmor not installed")
 class TestZizmorCannotBeSilenced(Repo):
     BAD = ("on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n"
            "    permissions:\n      contents: read\n    steps:\n"
@@ -512,8 +539,20 @@ class TestWorkflowBaseSelection(Repo):
         p = self.ci(PR_BASE=empty)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertIn("is not the bootstrap commit", p.stdout + p.stderr)
-        p = self.ci(PR_BASE=empty, BOOTSTRAP_BASE=empty)
-        self.assertIn("bootstrap", p.stdout + p.stderr)
+
+    def test_bootstrap_base_uses_this_commits_checker(self):
+        # an empty root commit that is an ancestor of the PR, like the real initial commit
+        sh(self.r, "git", "checkout", "-q", "--orphan", "boot")
+        sh(self.r, "git", "rm", "-rq", "--cached", ".")
+        sh(self.r, "git", "commit", "-q", "--allow-empty", "-m", "initial")
+        boot = sh(self.r, "git", "rev-parse", "HEAD")
+        sh(self.r, "git", "checkout", "-q", "-f", "pr")
+        sh(self.r, "git", "clean", "-qfd")
+        sh(self.r, "git", "merge", "-q", "--allow-unrelated-histories", "-m", "join", boot)
+        os.environ.pop("CI", None)
+        p = self.ci(PR_BASE=boot, BOOTSTRAP_BASE=boot)
+        self.assertIn("::notice::bootstrap:", p.stdout + p.stderr)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
 
 class TestAll(Repo):

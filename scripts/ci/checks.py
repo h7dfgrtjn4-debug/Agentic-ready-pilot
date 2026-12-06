@@ -19,12 +19,14 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 
 AGENTS = "AGENTS.md"
 SIZE_BUDGET = 6144
 LINKS = ("CLAUDE.md", ".github/copilot-instructions.md")
 SKILL_RE = re.compile(r"`skill:([a-z0-9][a-z0-9-]*)`")
 EVIDENCE = "evidence"
+FOLDER_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 MANIFEST = "MANIFEST.sha256"
 REPORTS = "docs/reports"
 VERDICTS = ("PASS", "PASS WITH FOLLOW-UPS", "REVISE", "BLOCKED", "STALE")
@@ -128,9 +130,17 @@ def evidence_symlinks(root):
     return sorted(links)
 
 
+def fold(name):
+    return unicodedata.normalize("NFC", name).casefold()
+
+
 def evidence_append_only(root, base):
     mb = merge_base(root, base)
-    bad = []
+    on_base = git(root, "ls-tree", "-d", "--name-only", "-z", f"{mb}", f"{EVIDENCE}/",
+                  check=False).stdout.split("\0")
+    base_folders = {p.split("/", 1)[1] for p in on_base if p.startswith(f"{EVIDENCE}/")}
+    base_folded = {fold(n): n for n in base_folders}
+    bad, new_folders = [], set()
     for status, path in changed(root, base, None, f"{EVIDENCE}/"):
         if status != "A":
             bad.append(f"{status} {path} (existing evidence may only be added to, never changed)")
@@ -138,8 +148,16 @@ def evidence_append_only(root, base):
         parts = path.split("/")
         if len(parts) < 3:
             bad.append(f"A {path} (evidence files belong in evidence/<YYYY-MM-DD>-<slug>/)")
-        elif git(root, "cat-file", "-e", f"{mb}:{parts[0]}/{parts[1]}", check=False).returncode == 0:
+        elif parts[1] in base_folders:
             bad.append(f"A {path} (adds to existing folder {parts[1]}; add a new folder instead)")
+        else:
+            new_folders.add(parts[1])
+    for name in sorted(new_folders):
+        if not FOLDER_RE.match(name):
+            bad.append(f"new folder evidence/{name}/ must be named YYYY-MM-DD-<lowercase-slug>")
+        if fold(name) in base_folded:
+            bad.append(f"new folder evidence/{name}/ collides with existing "
+                       f"evidence/{base_folded[fold(name)]}/ on case-insensitive disks")
     bad += [f"symlink {p} (symlinks are not allowed under evidence/)" for p in evidence_symlinks(root)]
     if bad:
         return Result("evidence_append_only", "FAIL", bad)
@@ -373,7 +391,7 @@ def gh_yaml_files(root):
     return sorted(out)
 
 
-USES_RE = re.compile(r"(?:^|[\s{,-])uses:\s*['\"]?([^\s'\"#,}]+)")
+USES_RE = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([^\s'"#,}]+)""")
 
 
 def pins_sha(root, base):

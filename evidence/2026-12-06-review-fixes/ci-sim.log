@@ -1,0 +1,20 @@
+$ bash ci-sim.sh <repo> 7b60940   # run 2026-12-06T13:58:38+07:00
+repo=/home/claude/agentic-ready-pilot base=7b60940 (7b60940579733cf0ed2d110b0d0d002c02223238) existing evidence file: evidence/2026-12-06-ci-sim/README.md
+1 docs-only PR                                                 expected=green got=green PASS 
+2 new evidence folder, relative manifest                       expected=green got=green PASS 
+3 edit existing evidence file                                  expected=red   got=red   PASS [FAIL] evidence_append_only [FAIL] manifest_ok 
+4 rename existing evidence file                                expected=red   got=red   PASS [FAIL] evidence_append_only [FAIL] manifest_ok 
+   PR's own checker exit=0 (lies)
+5 neuter checker + edit evidence (base checker judges)         expected=red   got=red   PASS [FAIL] evidence_append_only [FAIL] manifest_ok 
+6 CLAUDE.md copied instead of symlinked                        expected=red   got=red   PASS [FAIL] symlinks_ok 
+7 action pinned to tag @v4                                     expected=red   got=red   PASS [FAIL] pins_sha [FAIL] zizmor_clean 
+8 fake AWS key committed                                       expected=red   got=red   PASS [FAIL] secret_scan 
+9 new manifest with absolute paths                             expected=red   got=red   PASS [FAIL] manifest_relative 
+10 report with malformed verdict header                        expected=red   got=red   PASS [FAIL] verdict_header 
+11 report on a SHA not in history (listed STALE, not red)      expected=green got=green PASS 
+       STALE docs/reports/2026-12-07-ghost.md: verified_sha 111111111111 is not in the history of HEAD
+12 existing evidence file replaced by a symlink (review H1)    expected=red   got=red   PASS [FAIL] evidence_append_only [FAIL] manifest_ok 
+13 file added to an existing evidence folder                   expected=red   got=red   PASS [FAIL] evidence_append_only 
+14 template injection hidden by a repo zizmor.yml (review M3)  expected=red   got=red   PASS [FAIL] zizmor_clean 
+15 composite action under .github using @main (review M6)      expected=red   got=red   PASS [FAIL] pins_sha [FAIL] zizmor_clean 
+16 new evidence folder without a manifest (review M5)          expected=red   got=red   PASS [FAIL] manifest_ok 

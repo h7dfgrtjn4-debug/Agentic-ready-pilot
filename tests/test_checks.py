@@ -441,7 +441,6 @@ class TestReviewFindings(Repo):
                 os.environ["CI"] = old_ci
 
 
-@unittest.skipUnless(shutil.which("zizmor"), "zizmor not installed")
 class TestRound2Findings(Repo):
     def test_folder_name_must_match_pattern(self):
         self.write("evidence/Notes/run.log", "x\n")
@@ -461,6 +460,37 @@ class TestRound2Findings(Repo):
                    '    steps:\n      - "uses": some-org/other@v1\n')
         self.assertRed(self.run_check("pins_sha"), because="some-org/other@v1")
 
+    def test_uses_inside_block_scalar_is_not_flagged(self):
+        self.write(".github/workflows/b.yml",
+                   'on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
+                   '    steps:\n      - run: |\n          echo "uses: foo/bar@main"\n'
+                   '          uses: also/text@v1\n'
+                   '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n')
+        self.assertGreen(self.run_check("pins_sha"))
+
+    def test_uses_after_block_scalar_is_still_checked(self):
+        self.write(".github/workflows/b.yml",
+                   'on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
+                   '    steps:\n      - run: |\n          echo hi\n      - uses: actions/checkout@v4\n')
+        self.assertRed(self.run_check("pins_sha"), because="actions/checkout@v4")
+
+    def test_escaped_yaml_key_is_red(self):  # round-3 B1
+        self.write(".github/workflows/esc.yml",
+                   'on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
+                   '    steps:\n      - "u\\x73es": actions/checkout@v4\n')
+        self.assertRed(self.run_check("pins_sha"), because="escaped YAML key")
+
+    def test_evidence_shadow_dir_is_red(self):  # round-3 M1
+        self.write("Evidence/2026-01-01-base/a.txt", "fake\n")
+        self.commit("shadow")
+        self.assertRed(self.run_check("evidence_append_only"), because="shadows evidence/")
+
+    def test_folder_name_trailing_newline_and_bad_date(self):  # round-3 L1
+        for name in ("2026-02-01-ok\n", "9999-99-99-bad", "٢٠٢٦-٠٢-٠١-x"):
+            self.assertFalse(checks.FOLDER_RE.fullmatch(name) and checks.parse_date(name[:10]),
+                             repr(name))
+        self.assertTrue(checks.FOLDER_RE.fullmatch("2026-02-01-ok"))
+
     def test_uses_inside_run_text_is_not_flagged(self):
         self.write(".github/workflows/t.yml",
                    'on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
@@ -479,6 +509,12 @@ class TestZizmorCannotBeSilenced(Repo):
         self.write("zizmor.yml", "rules:\n  template-injection:\n    disable: true\n")
         self.write(".github/zizmor.yml", "rules:\n  template-injection:\n    disable: true\n")
         self.assertRed(self.run_check("zizmor_clean"), because="template-injection")
+
+    def test_zizmor_crash_is_red(self):  # round-3 B1
+        self.write(".github/workflows/esc.yml",
+                   'on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
+                   '    steps:\n      - "u\\x73es": actions/checkout@v4\n')
+        self.assertRed(self.run_check("zizmor_clean"), because="no audit was performed")
 
     def test_inline_ignore_comment_is_not_honoured(self):
         self.write(".github/workflows/bad.yml",

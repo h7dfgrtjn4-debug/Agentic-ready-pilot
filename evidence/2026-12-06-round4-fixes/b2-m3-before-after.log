@@ -1,0 +1,14 @@
+# round-4 B2/M3 reproductions, old checker f4b947e vs new cef544e3432a1b7686366bbf7604b1f205c6c098
+## checker at f4b947e
+[OK] pins_sha
+    2 uses: reference(s), all pinned
+1/1 not failing
+[FAIL] zizmor_clean
+    unpinned-uses: unpinned action reference
+## checker at cef544e
+[FAIL] pins_sha
+    .github/workflows/bom.yml:1 starts with a UTF-8 byte-order mark (some parsers skip the file)
+    .github/workflows/m3.yml:9 not pinned to a 40-char SHA: evil/action@main
+0/1 not failing, 1 FAIL
+[FAIL] zizmor_clean
+    zizmor exited 1: no audit was performed

@@ -496,6 +496,26 @@ class TestRound2Findings(Repo):
                              repr(name))
         self.assertTrue(checks.FOLDER_RE.fullmatch("2026-02-01-ok"))
 
+    def test_folded_name_does_not_hide_uses(self):  # round-4 M3
+        self.write(".github/workflows/m3.yml",
+                   'on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
+                   '    steps:\n      - name: >\n          checkout\n        uses: actions/checkout@v4\n')
+        self.assertRed(self.run_check("pins_sha"), because="actions/checkout@v4")
+
+    def test_bom_in_workflow_is_red(self):  # round-4 B2
+        with open(self.path(".github/workflows/bom.yml"), "wb") as f:
+            f.write(b"\xef\xbb\xbfon: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n"
+                    b"    steps:\n      - run: echo hi\n")
+        self.assertRed(self.run_check("pins_sha"), because="byte-order mark")
+
+    def test_anchor_alias_tag_and_complex_keys_are_red(self):  # round-4 L3
+        for line in ("      - &k uses: actions/checkout@v4", "      - *k : evil/action@main",
+                     "      - ? uses", "      - !!str uses: x", "      <<: *defaults"):
+            self.write(".github/workflows/odd.yml",
+                       "on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n"
+                       f"    steps:\n{line}\n")
+            self.assertRed(self.run_check("pins_sha"), because="anchor, alias, tag or complex key")
+
     def test_uses_inside_run_text_is_not_flagged(self):
         self.write(".github/workflows/t.yml",
                    'on: push\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
@@ -520,6 +540,13 @@ class TestZizmorCannotBeSilenced(Repo):
                    'on: pull_request\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n'
                    '    steps:\n      - "u\\x73es": actions/checkout@v4\n')
         self.assertRed(self.run_check("zizmor_clean"), because="no audit was performed")
+
+    def test_unparseable_workflow_is_red(self):  # round-4 B2
+        with open(self.path(".github/workflows/bom.yml"), "wb") as f:
+            f.write(b"\xef\xbb\xbfon: pull_request_target\npermissions: {}\njobs:\n  a:\n"
+                    b"    runs-on: ubuntu-latest\n    steps:\n"
+                    b"      - run: echo \"${{ github.event.pull_request.title }}\"\n")
+        self.assertRed(self.run_check("zizmor_clean"))
 
     def test_inline_ignore_comment_is_not_honoured(self):
         self.write(".github/workflows/bad.yml",

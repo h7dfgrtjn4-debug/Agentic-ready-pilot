@@ -400,22 +400,29 @@ USES_RE = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([^\
 
 ESCAPED_KEY_RE = re.compile(r'"[^"]*\\[^"]*"\s*:')
 BLOCK_RE = re.compile(r":\s*[|>][0-9+-]*\s*(?:#.*)?$")
+KEY_COL_RE = re.compile(r"^\s*(?:-\s+)*")
+ODD_KEY_RE = re.compile(r"^\s*(?:-\s+)*(?:\?\s|!!|&\w|\*\w|<<\s*:)")
 
 
 def pins_sha(root, base):
     bad, n = [], 0
     for p in gh_yaml_files(root):
         rel = os.path.relpath(p, root)
-        block_indent = None  # inside a | or > block scalar: lines are text, not keys
-        for i, line in enumerate(read(root, rel).splitlines(), 1):
+        with open(p, "rb") as f:
+            if f.read(3) == b"\xef\xbb\xbf":
+                bad.append(f"{rel}:1 starts with a UTF-8 byte-order mark (some parsers skip the file)")
+        block_col = None  # inside a | or > block scalar: lines indented past the key are text
+        for i, line in enumerate(read(root, rel).lstrip("\ufeff").splitlines(), 1):
             indent = len(line) - len(line.lstrip())
-            if block_indent is not None:
-                if not line.strip() or indent > block_indent:
+            if block_col is not None:
+                if not line.strip() or indent > block_col:
                     continue
-                block_indent = None
+                block_col = None
             code = line.split(" #", 1)[0] if not line.lstrip().startswith("#") else ""
             if ESCAPED_KEY_RE.search(code):
                 bad.append(f"{rel}:{i} escaped YAML key (hides what the key is): {code.strip()}")
+            if ODD_KEY_RE.match(code):
+                bad.append(f"{rel}:{i} anchor, alias, tag or complex key in a workflow key position: {code.strip()}")
             for ref in USES_RE.findall(code):
                 n += 1
                 if ref.startswith("./"):
@@ -427,7 +434,7 @@ def pins_sha(root, base):
                 if "@" not in ref or not SHA40.match(ref.rsplit("@", 1)[1]):
                     bad.append(f"{rel}:{i} not pinned to a 40-char SHA: {ref}")
             if BLOCK_RE.search(code):
-                block_indent = indent
+                block_col = KEY_COL_RE.match(line).end()  # YAML ends the scalar at the key's column
     if bad:
         return Result("pins_sha", "FAIL", bad)
     return Result("pins_sha", "OK", [f"{n} uses: reference(s), all pinned"])
@@ -442,8 +449,10 @@ def zizmor_clean(root, base):
     # --no-config / --no-ignores: a PR cannot silence findings with zizmor.yml or
     # inline ignore comments. --collect=all: workflows, composite actions and
     # dependabot files, even if .gitignore lists them.
+    # --strict-collection: a file zizmor cannot parse fails the run instead of being
+    # skipped with a warning (round-4 B2: a UTF-8 BOM made zizmor skip a workflow).
     p = subprocess.run([exe, "--offline", "--no-config", "--no-ignores", "--collect=all",
-                        "--format", "json", "."],
+                        "--strict-collection", "--format", "json", "."],
                        cwd=root, capture_output=True, text=True)
     # zizmor exits 0 (no findings) or 10-14 (findings by max severity). Anything else,
     # or output that is not a JSON list, means no audit happened: a crash is a FAIL.

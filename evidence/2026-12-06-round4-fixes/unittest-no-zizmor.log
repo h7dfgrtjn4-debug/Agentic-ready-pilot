@@ -1,0 +1,4 @@
+$ CI=true PATH=<no zizmor> python3 -m unittest discover -s tests   # on cef544e3432a1b7686366bbf7604b1f205c6c098
+Ran 78 tests in 8.984s
+OK (skipped=6)
+exit=0

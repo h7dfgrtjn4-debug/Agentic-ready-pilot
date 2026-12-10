@@ -1,0 +1,5 @@
+$ mutate ci.yml bootstrap branch to never match; run TestWorkflowBaseSelection   # on 15050065b6a00bd9b1f71d6e6d58c8f9a1c06ae2
+FAIL: test_bootstrap_base_uses_this_commits_checker (tests.test_checks.TestWorkflowBaseSelection.test_bootstrap_base_uses_this_commits_checker)
+Ran 4 tests in 1.125s
+FAILED (failures=1)
+(expected: FAILED — the test catches the broken bootstrap path)

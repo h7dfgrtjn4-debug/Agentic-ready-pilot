@@ -1,0 +1,3 @@
+$ zizmor --offline --no-config --no-ignores --collect=all --persona auditor .   # on 8f6213b58a3877015764fe2ec76676e1c2ff2748
+No findings to report. Good job!
+exit=0

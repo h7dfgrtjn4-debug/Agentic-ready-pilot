@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  # PRs share a group per branch (superseded runs are cancelled); every push to
+  # main gets its own group so no merge is left without a run.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: checks (base-commit checker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install zizmor (pinned by hash)
+        run: python3 -m pip install --user --disable-pip-version-check --require-hashes -r .github/zizmor-requirements.txt
+
+      - name: Run the checker from the base commit
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          # The only base allowed to lack a checker: this repo's initial commit.
+          BOOTSTRAP_BASE: d0d1f6d95371ae780b25161271a6c93fe5b305b7
+        run: |
+          set -eu
+          export PATH="$HOME/.local/bin:$PATH"
+          if [ "$EVENT" = "pull_request" ]; then
+            BASE="$PR_BASE"
+          else
+            BASE="$PUSH_BEFORE"
+          fi
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "::error::base commit '$BASE' is not available (force-push or new branch?); refusing to run without a base checker"
+            exit 1
+          fi
+          # The PR cannot change the checker that judges it: load it from BASE.
+          if git cat-file -e "$BASE:scripts/ci/checks.py" 2>/dev/null; then
+            git show "$BASE:scripts/ci/checks.py" > "$RUNNER_TEMP/base_checks.py"
+          elif [ "$BASE" = "$BOOTSTRAP_BASE" ]; then
+            echo "::notice::bootstrap: base is the initial commit, which has no checker; using this commit's checker once"
+            cp scripts/ci/checks.py "$RUNNER_TEMP/base_checks.py"
+          else
+            echo "::error::base $BASE has no scripts/ci/checks.py and is not the bootstrap commit"
+            exit 1
+          fi
+          python3 "$RUNNER_TEMP"/base_checks.py all --base "$BASE"
+
+  tests:
+    name: unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install zizmor (pinned by hash)
+        run: python3 -m pip install --user --disable-pip-version-check --require-hashes -r .github/zizmor-requirements.txt
+      - name: Run unit tests
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          python3 -m unittest discover -s tests -v

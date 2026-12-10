@@ -1,0 +1,5 @@
+# Owner review for everything; protected paths called out explicitly.
+*                    @h7dfgrtjn4-debug
+/scripts/ci/         @h7dfgrtjn4-debug
+/.github/            @h7dfgrtjn4-debug
+/evidence/           @h7dfgrtjn4-debug

@@ -1,0 +1,30 @@
+$ python3 scripts/ci/checks.py all --base d0d1f6d   # on 768cf91a614d691b33a3406090941160070386d0
+[OK] symlinks_ok
+    2/2 symlinks resolve to AGENTS.md
+[OK] size_budget
+    AGENTS.md = 3935 B (budget 6144)
+[OK] no_phantom_skills
+    1 skill(s) referenced, all present
+[OK] evidence_append_only
+    no existing evidence file modified, deleted or renamed
+[OK] manifest_ok
+    0 manifest(s), 0 file hash(es) match
+[OK] manifest_relative
+    0 new manifest(s), all relative
+[OK] checker_from_base
+    workflow runs the base-commit checker
+    NOTICE protected paths changed (Owner must approve explicitly): .github/CODEOWNERS, .github/copilot-instructions.md, .github/dependabot.yml, .github/pull_request_template.md, .github/workflows/ci.yml, scripts/ci/checks.py
+[OK] verdict_header
+    0 report(s) with a complete header
+[OK] stale_flag
+    no report older than 30 days
+[OK] stale_sha
+    every verified_sha is an ancestor of HEAD
+[OK] pins_sha
+    2 uses: line(s), all pinned
+[OK] zizmor_clean
+    0 high finding(s); 0 lower
+[OK] secret_scan
+    18 file(s) scanned, no secret pattern
+13/13 not failing
+exit=0

@@ -1,0 +1,30 @@
+$ python3 scripts/ci/checks.py all --base d0d1f6d   # on cef544e3432a1b7686366bbf7604b1f205c6c098
+[OK] symlinks_ok
+    2/2 symlinks resolve to AGENTS.md
+[OK] size_budget
+    AGENTS.md = 4220 B (budget 6144)
+[OK] no_phantom_skills
+    1 skill(s) referenced, all present
+[OK] evidence_append_only
+    only new evidence folders added; no symlinks
+[FAIL] manifest_ok
+    evidence/2026-12-06-round4-fixes/ has no MANIFEST.sha256
+[OK] manifest_relative
+    5 new manifest(s): relative paths, every file listed
+[OK] checker_from_base
+    workflow text loads the checker from the base commit (static check; a PR that rewrites ci.yml needs Owner review)
+    NOTICE protected paths changed (Owner must approve explicitly): .github/CODEOWNERS, .github/copilot-instructions.md, .github/dependabot.yml, .github/pull_request_template.md, .github/workflows/ci.yml, .github/zizmor-requirements.txt, scripts/ci/checks.py
+[OK] verdict_header
+    2 report(s) with a complete header
+[OK] stale_flag
+    no report older than 30 days
+[OK] stale_sha
+    every verified_sha is an ancestor of HEAD
+[OK] pins_sha
+    2 uses: reference(s), all pinned
+[OK] zizmor_clean
+    0 high finding(s); 0 lower
+[OK] secret_scan
+    57 file(s) scanned, no secret pattern
+12/13 not failing, 1 FAIL
+exit=1

@@ -1,0 +1,15 @@
+$ python3 scripts/kr_report.py --since d0d1f6d --strict   # on f6b9be9943899a004e2baf2c49b1e8086d39c0ca
+# Pilot KR report — HEAD f6b9be994389, since d0d1f6d
+
+| KR | Measure | Value | Target | Status |
+|---|---|---|---|---|
+| KR1 | checks present | 13 | 13 | met |
+| KR2 | checks with red + green test | 13 | 13 | met |
+| KR3 | merges on red CI / without PASS | 0 | 0 | met |
+| KR4 | existing evidence changed | 0 | 0 | met |
+| KR5 | false positives | n/a | ≤ 2 | — |
+| KR6 | merges green + PASS | 0 | ≥ 6 | not met |
+| KR7 | extra cost | manual | ฿0 | — |
+
+no stop rule hit
+exit=0

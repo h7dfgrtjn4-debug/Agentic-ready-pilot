@@ -1,0 +1,74 @@
+$ bash run-slice.sh <repo> verdict-pr1-round5.md 0c8e695394b15a534bad397efa94d1ca48de3fec verdict-pr2-round2.md d6c1cbfe2bd45c0dc01aff50a666f1847202c831 e66d3181c5214a0c625ea713844d1423510aad27   # 2026-12-06T14:39:56+07:00
+== 1  PR-1 skeleton -> main (main has no checker yet: bootstrap)
+  CI [PR-1] head=0c8e695 base=d0d1f6d -> GREEN (exit 0)  [SIMULATED Actions]
+      ::notice::bootstrap: base is the initial commit, which has no checker; using this commit's checker once
+      13/13 not failing
+== 2  Reviewer verdict on PR-1 head (real report)
+      verdict: PASS WITH FOLLOW-UPS
+      verified_sha: 0c8e695394b15a534bad397efa94d1ca48de3fec
+== 3  Gate A: CI green + PASS* on the same SHA -> Owner merges (SIMULATED), merge commit
+  CI [push main after PR-1] head=56eb515 base=d0d1f6d -> GREEN (exit 0)  [SIMULATED Actions]
+      ::notice::bootstrap: base is the initial commit, which has no checker; using this commit's checker once
+      13/13 not failing
+== 4  Records for PR-1 (report + merge log) pushed to main
+  CI [push main records PR-1] head=9fc278b base=56eb515 -> GREEN (exit 0)  [SIMULATED Actions]
+      13/13 not failing
+== 5  PR-2 kr_report -> main, judged by the checker on main
+  CI [PR-2] head=d6c1cbf base=9fc278b -> GREEN (exit 0)  [SIMULATED Actions]
+      13/13 not failing
+== 6  Reviewer verdict on PR-2 head (real report)
+      verdict: REVISE
+      verified_sha: d6c1cbfe2bd45c0dc01aff50a666f1847202c831
+      gate A: verdict REVISE -> Owner must NOT merge PR-2
+== 7  Weekly audit on main (kr_report from e66d3181c5214a0c625ea713844d1423510aad27)
+      # Pilot KR report — HEAD 9fc278b33121, since d0d1f6d95371ae780b25161271a6c93fe5b305b7
+      | KR | Measure | Value | Target | Status |
+      |---|---|---|---|---|
+      | KR1 | checks present | 13 | 13 | met |
+      | KR2 | checks with red + green test | 13 | 13 | met |
+      | KR3 | merges on red CI / without PASS | 0 | 0 | met |
+      | KR4 | existing evidence changed | 0 | 0 | met |
+      | KR5 | false positives | n/a | ≤ 2 | — |
+      | KR6 | merges green + PASS | 1 | ≥ 6 | not met |
+      | KR7 | extra cost | manual | ฿0 | — |
+      no stop rule hit
+      audit exit=0
+== 8  Negative A: Owner merges PR-2 anyway despite REVISE (SIMULATED gate violation)
+  CI [push main after PR-2] head=030a776 base=9fc278b -> GREEN (exit 0)  [SIMULATED Actions]
+      13/13 not failing
+      # Pilot KR report — HEAD 5857c11e6806, since d0d1f6d95371ae780b25161271a6c93fe5b305b7
+      | KR | Measure | Value | Target | Status |
+      |---|---|---|---|---|
+      | KR1 | checks present | 13 | 13 | met |
+      | KR2 | checks with red + green test | 13 | 13 | met |
+      | KR3 | merges on red CI / without PASS | 1 | 0 | not met |
+      | KR4 | existing evidence changed | 0 | 0 | met |
+      | KR5 | false positives | n/a | ≤ 2 | — |
+      | KR6 | merges green + PASS | 1 | ≥ 6 | not met |
+      | KR7 | extra cost | manual | ฿0 | — |
+      KR3 red merge: PR 2 ci_status=green verdict=REVISE (evidence/2026-12-06-merge-pr2/merge.md)
+      STOP RULE HIT
+      audit exit=1
+== 9  Negative B: PR-3 edits old evidence; CI red; merged anyway (SIMULATED violation)
+  CI [PR-3] head=b78e386 base=5857c11 -> RED (exit 1)  [SIMULATED Actions]
+      [FAIL] evidence_append_only
+      [FAIL] manifest_ok
+      11/13 not failing, 2 FAIL
+  CI [push main after PR-3] head=13679fb base=5857c11 -> RED (exit 1)  [SIMULATED Actions]
+      [FAIL] evidence_append_only
+      [FAIL] manifest_ok
+      11/13 not failing, 2 FAIL
+      # Pilot KR report — HEAD 13679fbd47bd, since d0d1f6d95371ae780b25161271a6c93fe5b305b7
+      | KR | Measure | Value | Target | Status |
+      |---|---|---|---|---|
+      | KR1 | checks present | 13 | 13 | met |
+      | KR2 | checks with red + green test | 13 | 13 | met |
+      | KR3 | merges on red CI / without PASS | 1 | 0 | not met |
+      | KR4 | existing evidence changed | 1 | 0 | not met |
+      | KR5 | false positives | n/a | ≤ 2 | — |
+      | KR6 | merges green + PASS | 1 | ≥ 6 | not met |
+      | KR7 | extra cost | manual | ฿0 | — |
+      KR3 red merge: PR 2 ci_status=green verdict=REVISE (evidence/2026-12-06-merge-pr2/merge.md)
+      KR4 change: M evidence/2026-12-06-skeleton/README.md (commit 13679fbd47bd, b78e3869e39e)
+      STOP RULE HIT
+      audit exit=1

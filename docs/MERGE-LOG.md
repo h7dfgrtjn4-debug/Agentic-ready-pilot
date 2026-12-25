@@ -45,5 +45,5 @@ genuine, and merges that have no log at all.
 python3 scripts/kr_report.py --since <pilot-start-SHA> --false-positives <N> --strict
 ```
 Exit 1 = a stop rule is hit (a red or unreviewed merge, a changed evidence
-file, or an invalid merge log). `ci_status` is self-reported in the log; the
-reviewer confirms it against the `ci_run` link during the audit.
+file, or an invalid merge log). `ci_status` is self-reported in the log;
+Independent QA confirms it against the `ci_run` link during the audit.

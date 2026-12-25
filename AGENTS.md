@@ -26,7 +26,7 @@ Two REVISE verdicts on one PR = stop; the Owner decides what happens next.
    PASS WITH FOLLOW-UPS on that same head SHA.
 3. Every merge adds a new folder `evidence/<YYYY-MM-DD>-merge-pr<N>/` with
    `merge.md` (PR, head SHA, green CI run link, verdict link) and a manifest.
-4. Weekly, the reviewer audits merges for any made on red CI (pilot KR3 = 0).
+4. Weekly, Independent QA audits merges for any made on red CI (pilot KR3 = 0).
 5. A PR that touches `scripts/ci/` or `.github/` needs explicit Owner approval
    in the PR, because CI runs from the PR's workflow file.
 6. Use merge commits only. Squash and rebase rewrite SHAs, so verified SHAs

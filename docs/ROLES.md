@@ -26,7 +26,7 @@ Two rules sit above every role:
 | Merge (merge commit only) | **R** | I | — | — | — |
 | Records commit (report + merge log) | **A**, pushes | I | R (prepares) | — | — |
 | Weekly audit (`kr_report.py --strict`) | I | I | — | — | **R** |
-| Go / no-go on 2026-12-23 | **R** | C | — | C | C |
+| Go / no-go (was due 2026-12-23; the Owner sets the new date) | **R** | C | — | C | C |
 
 R = does it · A = approves · C = consulted · I = informed
 
@@ -108,9 +108,9 @@ You are the builder for agentic-ready-pilot. Read AGENTS.md first.
 Work only on the branch named in the contract below. Make its success predicate true,
 then stop. Put commands, raw output and the head SHA in a new
 evidence/<YYYY-MM-DD>-<slug>/ folder with a relative MANIFEST.sha256. Show every new
-check red on a known-bad input and green on a good one. Do not edit existing
-evidence, scripts/ci/ or .github/ unless the Owner approved it in the PR. Do not
-review your own work. Report: STATUS / EVIDENCE / CHECKS / RISKS / BLOCKERS / NEXT /
+check red on a known-bad input and green on a good one. Never edit
+existing evidence. Do not edit scripts/ci/ or .github/ unless the Owner approved it
+in the PR. Do not review your own work. Report: STATUS / EVIDENCE / CHECKS / RISKS / BLOCKERS / NEXT /
 OWNER APPROVAL NEEDED.
 <contract>
 ```
@@ -131,7 +131,8 @@ docs/VERDICTS.md format with verified_sha <sha>. Do not commit it.
 ```
 You are independent QA for agentic-ready-pilot. On main at <sha>, run
 python3 scripts/kr_report.py --since d0d1f6d --false-positives <N> --strict
-and save the output. List every merge commit
+and save the output in a new evidence/<YYYY-MM-DD>-weekly-audit/ folder with a
+relative MANIFEST.sha256. List every merge commit
 (git log --first-parent --merges main) and confirm each has
 evidence/<date>-merge-pr<N>/merge.md. Open each ci_run link and confirm it was green
 on head_sha. Report each mismatch with the command that shows it. Do not fix anything.
